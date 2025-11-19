@@ -76,11 +76,12 @@ class WandBLogger:
 
         logger.info("Init wandb")
         wandb.init(
-            resume=exp_name,
+            name=exp_name,
             project=project_name,
             config=filtered_config,
             dir=path,
             entity=entity,
+            resume='allow',  # Allow resuming if run already exists
             notes=conf.notes if 'notes' in conf else ''
         )
 

@@ -1,5 +1,6 @@
 import copy
 import os
+from pathlib import Path
 
 import gym
 import torch
@@ -54,7 +55,17 @@ class RLTrainer(BaseTrainer):
         if self.is_chef:
             exp_name = f"{self.cfg.task}_{self.cfg.agent.name}_demo{self.cfg.num_demo}_seed{self.cfg.seed}"
             if self.cfg.postfix is not None:
-                exp_name =  exp_name + '_' + str(self.cfg.postfix) 
+                exp_name = exp_name + '_' + str(self.cfg.postfix)
+            
+            # Use separate output directory for BlackDROPS experiments
+            if 'blackdrops' in self.cfg.agent.name.lower() or (self.cfg.postfix and 'blackdrops' in str(self.cfg.postfix).lower()):
+                if hasattr(self.cfg, 'output_dir'):
+                    self.work_dir = Path(self.cfg.output_dir).parent / "exp_blackdrops" / exp_name
+                    self.work_dir.mkdir(parents=True, exist_ok=True)
+                else:
+                    # Modify work_dir to include blackdrops identifier
+                    if not str(self.work_dir).endswith('_blackdrops'):
+                        self.work_dir = Path(str(self.work_dir) + '_blackdrops') 
             if self.cfg.use_wb:
                 self.wb = WandBLogger(exp_name=exp_name, project_name=self.cfg.project_name, entity=self.cfg.entity_name, \
                         path=self.work_dir, conf=self.cfg)
@@ -69,7 +80,7 @@ class RLTrainer(BaseTrainer):
 
         if self.is_chef:
             self.model_dir = self.work_dir / 'model'
-            self.model_dir.mkdir(exist_ok=True)
+            self.model_dir.mkdir(parents=True, exist_ok=True)
             for file in os.listdir(self.model_dir):
                 os.remove(self.model_dir / file)
 
@@ -102,6 +113,9 @@ class RLTrainer(BaseTrainer):
 
             if eval_every_episodes(self.global_episode):
                 score = self.eval()
+                # Update agent with eval performance for performance-based cutoff (if supported)
+                if hasattr(self.agent, 'update_eval_success_rate'):
+                    self.agent.update_eval_success_rate(score)
 
             if not self.cfg.dont_save and save_every_episodes(self.global_episode) and self.is_chef:
                 filename =  CheckpointHandler.get_ckpt_name(self.global_episode)
@@ -146,6 +160,10 @@ class RLTrainer(BaseTrainer):
 
         # update policy
         if not seed_until_steps(ep_start_step):
+            # Update agent with current episode number for phased training
+            if hasattr(self.agent, 'set_current_episode'):
+                self.agent.set_current_episode(self.global_episode)
+            
             if self.is_chef:
                 metrics = self.agent.update(self.buffer, self.demo_buffer)
             if self.use_multiple_workers:

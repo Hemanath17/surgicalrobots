@@ -1,0 +1,190 @@
+name: DEX-BlackDROPS-WhiteBox
+device: ${device}
+discount: 0.99
+reward_scale: 1
+n_seed_steps: 1000
+
+actor_lr: 8e-4              # Optimized for 85%+ performance (increased for faster learning)
+critic_lr: 1.1e-3            # Optimized for 85%+ performance (increased for faster learning)
+noise_eps: 0.12              # Optimized exploration for better performance
+aux_weight: 5.5              # Enhanced demo guidance for better learning
+p_dist: 2
+k: 5
+soft_target_tau: 0.005       # Faster target updates for better convergence
+clip_obs: 200
+norm_clip: 5
+norm_eps: 0.01
+hidden_dim: 256
+sampler:
+  type: her_seq
+  strategy: future
+  k: 4
+update_epoch: 60             # More updates for faster learning and 85%+ performance
+
+# Black-DROPS uncertainty parameters (balanced exploration-exploitation)
+use_uncertainty: true
+uncertainty_method: distance  # 'distance' or 'gp'
+
+# Weight schedule (OPTIMIZED FOR 90%+ PERFORMANCE)
+uncertainty_max_weight: 0.22   # Increased exploration for better Phase 1 learning
+uncertainty_min_weight: 0.00   # Pure exploitation late
+uncertainty_anneal_start_updates: 12000   # Earlier start for longer exploration phase
+uncertainty_anneal_end_updates: 28000     # Extended exploration for better learning
+
+# Safety capping and normalization (balanced for stability + performance)
+uncertainty_bonus_cap_fraction: 0.06      # Balanced cap for effective exploration
+uncertainty_norm_momentum: 0.98          # Balanced normalization
+uncertainty_threshold: 0.30              # high-uncertainty mask threshold
+
+# Gating to reduce conflict and noise (balanced strictness)
+uncertainty_demo_conflict_gate: true
+uncertainty_demo_conflict_act_dist_thresh: 0.010  # Balanced threshold
+uncertainty_td_gate: true
+uncertainty_td_gate_quantile: 0.50
+
+# Performance-based adaptive mechanisms (OPTIMIZED FOR 85%+ PERFORMANCE)
+uncertainty_performance_cutoff_sr: 0.85  # Disable uncertainty at 85% SR for better exploitation
+eval_history_size: 5  # Track last N eval results for trend analysis
+
+# Adaptive learning rate (OPTIMIZED FOR 85%+ PERFORMANCE)
+adaptive_lr_enabled: true
+adaptive_lr_sr_threshold: 0.80  # Start fine-tuning earlier at 80% SR for better convergence
+
+# GP settings (if method=gp)
+gp_update_freq: 200
+
+# Action noise schedule (synchronized with uncertainty for balanced transition)
+noise_min_eps: 0.0
+noise_anneal_start_updates: ${agent.uncertainty_anneal_start_updates}
+noise_anneal_end_updates: ${agent.uncertainty_anneal_end_updates}
+# Additional noise reduction for consistency
+noise_anneal_rate: 0.95  # Faster noise reduction for more consistent actions
+
+# Demo guidance (aux) schedule (optimized for better learning)
+aux_max_weight: ${agent.aux_weight}
+aux_min_weight: 4.5          # Higher minimum for better demo guidance throughout
+aux_anneal_start_updates: ${agent.uncertainty_anneal_start_updates}
+aux_anneal_end_updates: ${agent.uncertainty_anneal_end_updates}
+
+# TD3-style stability controls
+td3_policy_noise: 0.2   # scaled by max_action internally
+td3_noise_clip: 0.5     # scaled by max_action internally
+td3_policy_delay: 2
+
+# Late-phase fine-tuning (OPTIMIZED FOR 85%+ MEAN SR, 100% MAX SR)
+late_phase_sr_threshold: 0.80  # Activate fine-tuning earlier at 80% SR for better convergence
+late_phase_update_multiplier: 2.0  # More aggressive fine-tuning for 85%+ performance
+late_phase_tau_scale: 0.75  # Slower target updates for stability during fine-tuning
+late_phase_replay_k_boost: 3  # Enhanced HER boost for better learning
+
+# Phase 1: Adaptive Stagnation Detection
+stagnation_detection_enabled: true
+stagnation_lookback_evals: 3  # Check last N evals for improvement
+stagnation_improvement_threshold: 0.01  # Min improvement per eval to not be stagnant
+stagnation_consecutive_threshold: 2  # N consecutive stagnant evals to trigger response
+
+# Phase 1: Progressive Uncertainty Re-enablement
+progressive_uncertainty_enabled: true
+progressive_uncertainty_min_weight: 0.05  # Max uncertainty weight when re-enabled (5% of max)
+progressive_uncertainty_gap_scale: 0.1  # Scaling factor: gap * scale * max_weight
+
+# Phase 1: Performance-Gap-Based Demo Guidance
+gap_based_aux_enabled: true
+
+# Phase 2: Adaptive Learning Rate Schedule (OPTIMIZED FOR 85%+ PERFORMANCE)
+adaptive_lr_schedule_enabled: true
+adaptive_lr_min_actor_factor: 0.3  # Lower minimum for more aggressive learning
+adaptive_lr_max_actor_factor: 1.2  # Higher maximum for faster convergence
+adaptive_lr_min_critic_factor: 0.4  # Lower minimum for more aggressive learning
+adaptive_lr_max_critic_factor: 1.2  # Higher maximum for faster convergence
+adaptive_lr_improvement_boost: 1.10  # More aggressive boost when improving
+adaptive_lr_stagnation_boost: 1.15  # More aggressive boost when stagnant
+adaptive_lr_reduction_factor: 0.93  # Faster reduction when performance is high
+adaptive_lr_baseline_sr: 0.70  # Lower baseline to boost learning earlier
+
+# ============================================
+# Half White Box Physics Integration
+# ============================================
+whitebox:
+  enabled: true  # Keep enabled for phased training
+  use_kinematics: false  # DISABLE kinematics - too restrictive for learning
+  use_workspace_constraints: true  # Keep workspace constraints for safety only
+  use_force_limits: false  # Set to true if force sensors available
+  
+  # Phased Training Strategy (TARGET: 90%+ Mean SR after episode 1500+, Outperform DEX)
+  phased_training:
+    enabled: true  # Enable phased training strategy
+    phase1_end_episode: 750   # Episodes 0-750: DEX+BlackDROPS only (TARGET: 75-80% SR)
+    phase2_end_episode: 1100  # Episodes 750-1100: Gradual transition (350 episodes - extended for stability)
+    phase3_end_episode: 1500  # Episodes 1100-1500: Refinement (TARGET: 88-90% SR)
+    phase3_enable_uncertainty: false  # Phase 3 (1100+): WhiteBox refinement (TARGET: 90%+ SR)
+    
+    # Performance gating for transition
+    transition_sr_threshold: 0.75  # Only start transition if SR > 75%
+    extend_phase1_if_below_sr: true  # Extend Phase 1 if SR < threshold at episode 750
+    max_phase1_extension: 250  # Maximum episodes to extend Phase 1 (up to episode 1000)
+    
+    # Fallback mechanism: Fallback to DEX-only if performance drops
+    fallback_enabled: true  # Enable fallback to DEX-only mode
+    fallback_threshold: 0.03  # 3% drop threshold to trigger fallback (lowered for faster response)
+  
+  # Workspace limits (default for PSM, will be overridden by task if available)
+  workspace_limits:
+    - [0.50, 0.60]   # X limits
+    - [-0.05, 0.05]  # Y limits
+    - [0.675, 0.745] # Z limits
+  
+  # Soft correction configuration
+  soft_correction_enabled: true  # Enable soft correction for all components
+  blend_factor: 0.18  # 18% correction, 82% original (reduced for less interference)
+  
+  # Fusion weights (OPTIMIZED FOR 90%+ PERFORMANCE)
+  physics_weight: 0.03  # 3% intervention for better guidance
+  physics_anneal_start: 750   # Start when WhiteBox is enabled (episode 750, aligned with phase boundary)
+  physics_anneal_end: 1100    # End when transition completes (episode 1100, aligned with phase boundary)
+  # Adaptive physics weight based on performance
+  adaptive_physics_weight: true  # ENABLED - adapt weight based on performance
+  physics_weight_min: 0.02  # Minimum 2% intervention
+  physics_weight_max: 0.04  # Maximum 4% intervention
+  
+  # Constraint penalties (OPTIMIZED FOR 85%+ PERFORMANCE)
+  constraint_penalty: 0.001  # Lenient - minimal interference for better learning
+  workspace_penalty: 0.015  # Lenient - minimal interference for better learning
+  collision_penalty: 0.02  # Lenient - minimal interference for better learning
+  
+  # Action magnitude limits (1% INTERVENTION - VERY LENIENT)
+  max_step_size: 0.25  # Standard step size - minimal correction
+  # Only correct significant violations
+  violation_threshold: 0.05  # Lenient - only correct major violations
+  
+  # Task-specific physics configurations
+  task_physics:
+    # NeedlePick task physics (MORE LENIENT)
+    needle_pick:
+      enabled: false  # DISABLED by default - too strict, causing learning issues
+      grasp_tolerance: 0.2  # Increased tolerance (was 0.05)
+      approach_angle_tolerance: 0.5  # Increased tolerance (was 0.2)
+      max_grasp_force: 20.0  # Increased force limit (was 10.0)
+      optimal_grasp_height: 0.02  # Increased height (was 0.01)
+      grasp_approach_speed: 0.05  # Increased speed (was 0.02)
+    
+    # PegTransfer task physics
+    peg_transfer:
+      enabled: true
+      insertion_angle_tolerance: 0.1  # radians
+      vertical_alignment_tolerance: 0.15  # radians
+      max_insertion_speed: 0.01  # m/s
+      insertion_depth_limit: 0.05  # meters
+      horizontal_movement_speed: 0.03  # m/s
+      lift_height: 0.02  # meters above peg board
+    
+    # Tissue Manipulation task physics
+    tissue_manipulation:
+      enabled: true
+      max_force: 10.0  # Newtons
+      max_torque: 0.5  # Nm
+      grasp_stability_threshold: 0.02  # meters
+      approach_speed: 0.015  # m/s
+      contact_force_limit: 5.0  # Newtons
+      grasp_force_limit: 8.0  # Newtons
+

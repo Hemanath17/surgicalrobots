@@ -1,0 +1,161 @@
+name: DEX-BlackDROPS-WhiteBox
+device: ${device}
+discount: 0.99
+reward_scale: 1
+n_seed_steps: 1000
+
+actor_lr: 7e-4              # Balanced for learning speed + stability
+critic_lr: 1e-3              # Standard learning rate
+noise_eps: 0.1
+aux_weight: 5
+p_dist: 2
+k: 5
+soft_target_tau: 0.005       # Standard target updates for stability
+clip_obs: 200
+norm_clip: 5
+norm_eps: 0.01
+hidden_dim: 256
+sampler:
+  type: her_seq
+  strategy: future
+  k: 4
+update_epoch: 50             # More updates per episode for smoother learning
+
+# Black-DROPS uncertainty parameters (balanced exploration-exploitation)
+use_uncertainty: true
+uncertainty_method: distance  # 'distance' or 'gp'
+
+# Weight schedule (balanced exploration-exploitation, ends early for steady late learning)
+uncertainty_max_weight: 0.15   # Balanced exploration
+uncertainty_min_weight: 0.00   # Pure exploitation late
+uncertainty_anneal_start_updates: 15000   # Balanced start ~episode 300
+uncertainty_anneal_end_updates: 30000     # End earlier ~episode 600
+
+# Safety capping and normalization (balanced for stability + performance)
+uncertainty_bonus_cap_fraction: 0.06      # Balanced cap for effective exploration
+uncertainty_norm_momentum: 0.98          # Balanced normalization
+uncertainty_threshold: 0.30              # high-uncertainty mask threshold
+
+# Gating to reduce conflict and noise (balanced strictness)
+uncertainty_demo_conflict_gate: true
+uncertainty_demo_conflict_act_dist_thresh: 0.010  # Balanced threshold
+uncertainty_td_gate: true
+uncertainty_td_gate_quantile: 0.50
+
+# Performance-based adaptive mechanisms
+uncertainty_performance_cutoff_sr: 0.85  # Disable uncertainty if eval SR >= 85%
+eval_history_size: 5  # Track last N eval results for trend analysis
+
+# Adaptive learning rate (reduce for fine-tuning when performance is high)
+adaptive_lr_enabled: true
+adaptive_lr_sr_threshold: 0.90  # Start reducing LR when SR >= 90%
+
+# GP settings (if method=gp)
+gp_update_freq: 200
+
+# Action noise schedule (synchronized with uncertainty for balanced transition)
+noise_min_eps: 0.0
+noise_anneal_start_updates: ${agent.uncertainty_anneal_start_updates}
+noise_anneal_end_updates: ${agent.uncertainty_anneal_end_updates}
+
+# Demo guidance (aux) schedule (adaptive reduction based on performance)
+aux_max_weight: ${agent.aux_weight}
+aux_min_weight: 4.0          # Adaptive reduction to allow Q-learning to dominate late
+aux_anneal_start_updates: ${agent.uncertainty_anneal_start_updates}
+aux_anneal_end_updates: ${agent.uncertainty_anneal_end_updates}
+
+# TD3-style stability controls
+td3_policy_noise: 0.2   # scaled by max_action internally
+td3_noise_clip: 0.5     # scaled by max_action internally
+td3_policy_delay: 2
+
+# Late-phase fine-tuning (enabled when eval SR >= threshold)
+late_phase_sr_threshold: 0.90
+late_phase_update_multiplier: 1.5
+late_phase_tau_scale: 0.8
+late_phase_replay_k_boost: 2
+
+# Phase 1: Adaptive Stagnation Detection
+stagnation_detection_enabled: true
+stagnation_lookback_evals: 3  # Check last N evals for improvement
+stagnation_improvement_threshold: 0.01  # Min improvement per eval to not be stagnant
+stagnation_consecutive_threshold: 2  # N consecutive stagnant evals to trigger response
+
+# Phase 1: Progressive Uncertainty Re-enablement
+progressive_uncertainty_enabled: true
+progressive_uncertainty_min_weight: 0.05  # Max uncertainty weight when re-enabled (5% of max)
+progressive_uncertainty_gap_scale: 0.1  # Scaling factor: gap * scale * max_weight
+
+# Phase 1: Performance-Gap-Based Demo Guidance
+gap_based_aux_enabled: true
+
+# Phase 2: Adaptive Learning Rate Schedule
+adaptive_lr_schedule_enabled: true
+adaptive_lr_min_actor_factor: 0.3  # Min 30% of original actor LR
+adaptive_lr_max_actor_factor: 1.0  # Max 100% of original actor LR
+adaptive_lr_min_critic_factor: 0.5  # Min 50% of original critic LR
+adaptive_lr_max_critic_factor: 1.0  # Max 100% of original critic LR
+adaptive_lr_improvement_boost: 1.1  # 10% boost when improving rapidly
+adaptive_lr_stagnation_boost: 1.15  # 15% boost when stagnant
+adaptive_lr_reduction_factor: 0.95  # 5% reduction when stable at high performance
+adaptive_lr_baseline_sr: 0.85  # Baseline SR for progress calculation
+
+# ============================================
+# Half White Box Physics Integration
+# ============================================
+whitebox:
+  enabled: true
+  use_kinematics: true
+  use_workspace_constraints: true
+  use_force_limits: false  # Set to true if force sensors available
+  
+  # Workspace limits (default for PSM, will be overridden by task if available)
+  workspace_limits:
+    - [0.50, 0.60]   # X limits
+    - [-0.05, 0.05]  # Y limits
+    - [0.675, 0.745] # Z limits
+  
+  # Fusion weights
+  physics_weight: 0.3  # Weight for white box suggestions
+  physics_anneal_start: 10000   # Start annealing physics weight at this update
+  physics_anneal_end: 40000     # End annealing (pure learning) at this update
+  
+  # Constraint penalties
+  constraint_penalty: 0.1
+  workspace_penalty: 1.0
+  collision_penalty: 2.0
+  
+  # Action magnitude limits
+  max_step_size: 0.05  # Maximum step size per dimension (meters)
+  
+  # Task-specific physics configurations
+  task_physics:
+    # NeedlePick task physics
+    needle_pick:
+      enabled: true
+      grasp_tolerance: 0.05  # radians
+      approach_angle_tolerance: 0.2  # radians
+      max_grasp_force: 10.0  # Newtons
+      optimal_grasp_height: 0.01  # meters above needle
+      grasp_approach_speed: 0.02  # m/s
+    
+    # PegTransfer task physics
+    peg_transfer:
+      enabled: true
+      insertion_angle_tolerance: 0.1  # radians
+      vertical_alignment_tolerance: 0.15  # radians
+      max_insertion_speed: 0.01  # m/s
+      insertion_depth_limit: 0.05  # meters
+      horizontal_movement_speed: 0.03  # m/s
+      lift_height: 0.02  # meters above peg board
+    
+    # Tissue Manipulation task physics
+    tissue_manipulation:
+      enabled: true
+      max_force: 10.0  # Newtons
+      max_torque: 0.5  # Nm
+      grasp_stability_threshold: 0.02  # meters
+      approach_speed: 0.015  # m/s
+      contact_force_limit: 5.0  # Newtons
+      grasp_force_limit: 8.0  # Newtons
+

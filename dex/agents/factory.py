@@ -2,6 +2,8 @@ from .ddpg import DDPG
 from .ddpgbc import DDPGBC
 from .col import CoL
 from .dex import DEX
+from .dex_blackdrops import DEXBlackDROPS
+from .dex_blackdrops_whitebox import DEXBlackDROPSWhiteBox
 
 from .sac import SAC
 from .sqil import SQIL
@@ -13,6 +15,8 @@ AGENTS = {
     'DDPGBC': DDPGBC,
     'CoL': CoL,
     'DEX': DEX,
+    'DEX-BlackDROPS': DEXBlackDROPS,
+    'DEX-BlackDROPS-WhiteBox': DEXBlackDROPSWhiteBox,
     'SAC': SAC,
     'SQIL': SQIL,
     'AMP': AMP,

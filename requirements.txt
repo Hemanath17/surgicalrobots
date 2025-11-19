@@ -13,3 +13,6 @@ colorlog
 termcolor
 wandb
 
+# Model-based (for DEX-BlackDROPS)
+scikit-learn
+
