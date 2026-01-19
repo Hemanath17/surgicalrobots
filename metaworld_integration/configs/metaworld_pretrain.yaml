@@ -1,0 +1,24 @@
+# Meta-World Pre-Training Configuration
+# Used for pre-training on Meta-World tasks before SurRoL fine-tuning
+
+# Benchmark selection
+benchmark: MT10  # Options: MT1, MT10, MT50
+benchmark_type: multi-task  # Options: multi-task, meta-learning
+
+# Training parameters
+n_train_steps: 150000  # Total training steps for pre-training
+n_eval: 10  # Evaluate every N episodes
+n_save: 5  # Save checkpoint every N episodes
+n_eval_episodes: 20  # Episodes per evaluation
+
+# Agent configuration (inherits from agent config)
+# WhiteBox will be automatically disabled for Meta-World tasks
+
+# Checkpoint settings
+checkpoint_dir: checkpoints/metaworld/MT10
+checkpoint_prefix: pretrained_metaworld  # Easy to understand naming
+
+# Logging
+exp_name: MetaWorld-MT10
+postfix: metaworld_pretrain
+

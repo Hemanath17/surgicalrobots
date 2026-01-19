@@ -57,20 +57,88 @@ class RLTrainer(BaseTrainer):
             if self.cfg.postfix is not None:
                 exp_name = exp_name + '_' + str(self.cfg.postfix)
             
-            # Use separate output directory for BlackDROPS experiments
-            if 'blackdrops' in self.cfg.agent.name.lower() or (self.cfg.postfix and 'blackdrops' in str(self.cfg.postfix).lower()):
-                if hasattr(self.cfg, 'output_dir'):
-                    self.work_dir = Path(self.cfg.output_dir).parent / "exp_blackdrops" / exp_name
-                    self.work_dir.mkdir(parents=True, exist_ok=True)
-                else:
-                    # Modify work_dir to include blackdrops identifier
-                    if not str(self.work_dir).endswith('_blackdrops'):
-                        self.work_dir = Path(str(self.work_dir) + '_blackdrops') 
+            # Map task names to output_logs folder names
+            task_mapping = {
+                'NeedlePick-v0': 'NeedlePick',
+                'PegTransfer-v0': 'PegTransfer',
+                'GauzeRetrieve-v0': 'Gauzeretrieve'
+            }
+            
+            # Map agent names to output_logs folder names
+            agent_mapping = {
+                'DEX': 'DEX',
+                'DEX-BlackDROPS': 'DEX_BD',
+                'DEX-BlackDROPS-WhiteBox': 'DEX_BD_WB'
+            }
+            
+            # Get the base directory (DEX folder where output_logs exists)
+            # cfg.cwd is set by Hydra to something like: ./exp_local/NeedlePick-v0/DEX/d100/s1
+            # We need to find the DEX folder (parent directory that contains both exp_local and output_logs)
+            if hasattr(self.cfg, 'cwd') and self.cfg.cwd:
+                cwd_path = Path(self.cfg.cwd).resolve()
+                # Navigate up from exp_local/... to find the DEX folder
+                # exp_local is at DEX/exp_local, so we go up until we find output_logs
+                base_dir = cwd_path
+                # Navigate up until we find a directory containing 'output_logs' or reach root
+                max_levels = 10
+                for _ in range(max_levels):
+                    if (base_dir / 'output_logs').exists():
+                        # Found output_logs, this is the DEX folder
+                        break
+                    if base_dir.parent == base_dir:  # Reached root
+                        break
+                    base_dir = base_dir.parent
+                # If output_logs not found, navigate up from exp_local to find DEX folder
+                if not (base_dir / 'output_logs').exists():
+                    temp = cwd_path
+                    # Go up until we're out of exp_local
+                    while 'exp_local' in str(temp) and temp.parent != temp:
+                        temp = temp.parent
+                    base_dir = temp
+            else:
+                base_dir = Path.cwd()
+            
+            # Map task and agent to folder names
+            task_folder = task_mapping.get(self.cfg.task, self.cfg.task.replace('-v0', ''))
+            agent_folder = agent_mapping.get(self.cfg.agent.name, self.cfg.agent.name)
+            
+            # Special handling for all tasks with Meta-World: save under <Task>/metaworld/
+            # Check if Meta-World is enabled (via config)
+            metaworld_enabled = False
+            try:
+                from omegaconf import OmegaConf
+                # Try OmegaConf.select first (most reliable)
+                metaworld_cfg = OmegaConf.select(self.cfg, 'metaworld', default=None)
+                if metaworld_cfg is not None:
+                    metaworld_enabled = metaworld_cfg.get('enabled', False)
+                elif hasattr(self.cfg, 'metaworld'):
+                    # Fallback to direct attribute access
+                    metaworld_enabled = self.cfg.metaworld.get('enabled', False)
+            except:
+                # If OmegaConf access fails, try direct attribute
+                if hasattr(self.cfg, 'metaworld'):
+                    try:
+                        metaworld_enabled = self.cfg.metaworld.get('enabled', False)
+                    except:
+                        pass
+            
+            # For all tasks with Meta-World enabled, use metaworld folder instead of agent folder
+            if metaworld_enabled:
+                agent_folder = 'metaworld'
+            
+            # Create output_logs path structure: output_logs/<TaskFolder>/<AgentFolder>/seed<seed>/
+            output_logs_dir = base_dir / 'output_logs' / task_folder / agent_folder / f'seed{self.cfg.seed}'
+            output_logs_dir.mkdir(parents=True, exist_ok=True)
+            
+            # Override work_dir to use output_logs structure
+            self.work_dir = output_logs_dir
+            
             if self.cfg.use_wb:
                 self.wb = WandBLogger(exp_name=exp_name, project_name=self.cfg.project_name, entity=self.cfg.entity_name, \
                         path=self.work_dir, conf=self.cfg)
             self.logger = Logger(self.work_dir)
             self.termlog = logger
+            self.termlog.info(f'Output directory: {self.work_dir}')
         else: 
             self.wb, self.logger, self.termlog = None, None, None
     

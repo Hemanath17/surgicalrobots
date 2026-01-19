@@ -40,7 +40,7 @@ import surrol.gym
 ```
 
 # Usage
-Commands for DEX and all baselines. Results will be logged to WandB. Before running the commands below, please change the wandb entity in [```train.yaml```](dex/configs/train.yaml#L26) to match your account.
+Commands for DEX and all baselines. WandB logging is disabled by default (`use_wb=False`). To enable WandB, set `use_wb=True` and change the wandb entity in [```train.yaml```](dex/configs/train.yaml#L26) to match your account.
 
 We collect demonstration data via the scripted controllers provided by SurRoL. Take the NeedlePick task as example:
 ```bash
@@ -51,49 +51,15 @@ python SurRoL/surrol/data/data_generation.py --env NeedlePick-v0
 
 - Train **DEX**:
 ```bash
-python3 train.py task=NeedlePick-v0 agent=dex use_wb=True
+python3 train.py task=NeedlePick-v0 agent=dex use_wb=False
 ```
 
-- Train **SAC**:
-```bash
-python3 train.py task=NeedlePick-v0 agent=sac use_wb=True
-```
-
-- Train **DDPG**:
-```bash
-python3 train.py task=NeedlePick-v0 agent=ddpg use_wb=True
-```
-
-- Train **DDPGBC**:
-```bash
-python3 train.py task=NeedlePick-v0 agent=ddpgbc use_wb=True
-```
-
-- Train **CoL**:
-```bash
-python3 train.py task=NeedlePick-v0 agent=col use_wb=True
-```
-
-- Train **AMP**:
-```bash
-python3 train.py task=NeedlePick-v0 agent=amp use_wb=True
-```
-
-- Train **AWAC**:
-```bash
-python3 train.py task=NeedlePick-v0 agent=awac use_wb=True
-```
-
-- Train **SQIL**:
-```bash
-python3 train.py task=NeedlePick-v0 agent=sqil use_wb=True
-```
 
 Again, all commands can be run on other surgical tasks by replacing NeedlePick with the respective environment in the commands (for both demo collection and RL training).
 
 We also implement synchronous parallelization of RL training, e.g., launch 4 parallel training processes:
 ```
-mpirun -np 4 python -m train agent=dex task=NeedlePick-v0 use_wb=True
+mpirun -np 4 python -m train agent=dex task=NeedlePick-v0 use_wb=False
 ```
 It should be noted that parallel training will lead to inconsistent performance, which require hyperparameters tuning.
 
@@ -108,7 +74,7 @@ python3 eval.py task=NeedlePick-v0 agent=dex ckpt_episode=latest
 ## Modifying the hyperparameters
 The default hyperparameters are defined in `dex/configs`, where [```train.yaml```](dex/configs/train.yaml) defines the experiment settings and YAML file in the directory [```agent```](dex/configs/agent) defines the hyperparameters of each method. Modifications to these parameters can be directly defined in the experiment or agent config files, or passed through the terminal command. For example:
 ```bash
-python3 train.py task=NeedleRegrasp-v0 agent=dex use_wb=True batch_size=256 agent.aux_weight=10
+python3 train.py task=NeedleRegrasp-v0 agent=dex use_wb=False batch_size=256 agent.aux_weight=10
 ```
 ## Adding a new RL algorithm
 The core RL algorithms are implemented within the `BaseAgent` class. For adding a new algorithm, a new file needs to be created in

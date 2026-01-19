@@ -26,17 +26,26 @@ class HerReplayBuffer:
                         }
     
     def store_episode(self, episode_batch):
-        '''Store (multiple) episodes to the buffer'''
+        '''Store (multiple) episodes to the buffer.
+        
+        IMPORTANT: The actions in episode_batch must be the ACTUAL actions that were executed
+        in the environment. If WhiteBox physics correction is enabled, these should be the
+        corrected actions, not the pre-correction policy actions. This ensures:
+        - Q-learning learns from (state, executed_action, reward, next_state) tuples
+        - No distribution mismatch between policy actions and executed actions
+        - Rewards and next states correctly correspond to the stored actions
+        '''
         mb_obs, mb_ag, mb_g, mb_actions, dones = episode_batch.obs, episode_batch.ag, episode_batch.g, \
                                                     episode_batch.actions, episode_batch.dones
         batch_size = mb_obs.shape[0]
         idxs = self._get_storage_idx(inc=batch_size)
 
         # store the informations
+        # NOTE: mb_actions contains the executed actions (WhiteBox-corrected if applicable)
         self.buffers['obs'][idxs] = mb_obs.copy()
         self.buffers['ag'][idxs] = mb_ag
         self.buffers['g'][idxs] = mb_g
-        self.buffers['actions'][idxs] = mb_actions
+        self.buffers['actions'][idxs] = mb_actions  # Executed actions, not pre-correction policy actions
         self.buffers['dones'][idxs] = dones
         self.n_transitions_stored += self.T * batch_size
     

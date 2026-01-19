@@ -181,16 +181,24 @@ class MetersGroup(object):
 
     def _remove_old_entries(self, data):
         rows = []
+        existing_fieldnames = []
         with self._csv_file_name.open('r') as f:
             reader = csv.DictReader(f)
+            existing_fieldnames = reader.fieldnames or []
             for row in reader:
                 # print(row)
                 # if float(row['episode']) >= data['episode']:
                 #     break
                 rows.append(row)
+        
+        # Merge existing fieldnames with new data keys to support dynamic fields
+        all_fieldnames = set(existing_fieldnames)
+        all_fieldnames.update(data.keys())
+        all_fieldnames = sorted(all_fieldnames)
+        
         with self._csv_file_name.open('w') as f:
             writer = csv.DictWriter(f,
-                                    fieldnames=sorted(data.keys()),
+                                    fieldnames=all_fieldnames,
                                     restval=0.0)
             writer.writeheader()
             for row in rows:
@@ -199,16 +207,63 @@ class MetersGroup(object):
     def _dump_to_csv(self, data):
         if self._csv_writer is None:
             should_write_header = True
+            existing_fieldnames = []
+            
             if self._csv_file_name.exists():
+                # Read existing fieldnames from CSV file
+                with self._csv_file_name.open('r') as f:
+                    reader = csv.DictReader(f)
+                    existing_fieldnames = reader.fieldnames or []
                 self._remove_old_entries(data)
                 should_write_header = False
+                
+                # Merge existing fieldnames with new data keys
+                all_fieldnames = set(existing_fieldnames)
+                all_fieldnames.update(data.keys())
+                fieldnames = sorted(all_fieldnames)
+            else:
+                # New file: use data keys as fieldnames
+                fieldnames = sorted(data.keys())
 
             self._csv_file = self._csv_file_name.open('a')
             self._csv_writer = csv.DictWriter(self._csv_file,
-                                              fieldnames=sorted(data.keys()),
+                                              fieldnames=fieldnames,
                                               restval=0.0)
             if should_write_header:
                 self._csv_writer.writeheader()
+        else:
+            # Check if new fields were added
+            current_fieldnames = set(self._csv_writer.fieldnames)
+            new_fields = set(data.keys()) - current_fieldnames
+            
+            if new_fields:
+                # Reinitialize CSV writer with merged fieldnames
+                # Close current file
+                self._csv_file.close()
+                
+                # Read all existing rows
+                rows = []
+                with self._csv_file_name.open('r') as f:
+                    reader = csv.DictReader(f)
+                    rows = list(reader)
+                
+                # Merge fieldnames
+                all_fieldnames = set(self._csv_writer.fieldnames)
+                all_fieldnames.update(data.keys())
+                fieldnames = sorted(all_fieldnames)
+                
+                # Rewrite CSV with new fieldnames
+                with self._csv_file_name.open('w') as f:
+                    writer = csv.DictWriter(f, fieldnames=fieldnames, restval=0.0)
+                    writer.writeheader()
+                    for row in rows:
+                        writer.writerow(row)
+                
+                # Reopen in append mode with new fieldnames
+                self._csv_file = self._csv_file_name.open('a')
+                self._csv_writer = csv.DictWriter(self._csv_file,
+                                                  fieldnames=fieldnames,
+                                                  restval=0.0)
 
         self._csv_writer.writerow(data)
         self._csv_file.flush()

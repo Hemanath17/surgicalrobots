@@ -25,17 +25,26 @@ class Sampler:
         self.init()
         episode, done = [], False
         while not done and self._episode_step < self._max_episode_len:
+            # Get action from agent (may include WhiteBox physics correction)
+            # NOTE: The action returned here is the FINAL action that will be executed.
+            # If WhiteBox is enabled, this action has already been corrected by physics guidance.
+            # This corrected action is both executed AND stored in replay buffer.
             action = self._env.action_space.sample() if random_act else self.sample_action(self._obs, is_train) 
             if action is None:
                 break
             if render:
                 render_obs = self._env.render('rgb_array')
+            # Execute the action in environment (this is the corrected action if WhiteBox is enabled)
             obs, reward, done, info = self._env.step(action)
             episode.append(AttrDict(
                 reward=reward,
                 success=info['is_success'],
                 info=info
             ))
+            # Store transition in replay buffer
+            # IMPORTANT: Store the EXECUTED action (corrected by WhiteBox if enabled), not the pre-correction policy action.
+            # Replay buffer must contain the actual actions that were executed in the environment,
+            # as the rewards and next states correspond to these executed actions.
             self._episode_cache.store_transition(obs, action, done)
             if render:
                 episode[-1].update(AttrDict(image=render_obs))

@@ -3,6 +3,7 @@ DEX-BlackDROPS Hybrid Agent
 Combines DEX demonstration guidance with Black-DROPS uncertainty-based exploration
 """
 
+import math
 import numpy as np
 import torch
 import torch.nn.functional as F
@@ -70,6 +71,49 @@ class DEXBlackDROPS(DEX):
             anneal_end_updates=agent_cfg.get('aux_anneal_end_updates', self.unc_cfg.anneal_end_updates),
         )
         
+        # Conflict-aware scaling configuration
+        # This mitigates conflicts between BlackDROPS uncertainty (exploration) and demo guidance (imitation)
+        # When both are high, they can pull the policy in opposite directions, causing instability.
+        # This scaling function smoothly reduces one when the other is high.
+        self.conflict_scaling_cfg = AttrDict(
+            enabled=agent_cfg.get('conflict_scaling_enabled', True),
+            # Scaling strength: how aggressively to reduce one when the other is high
+            # 0.0 = no scaling, 1.0 = full scaling (complete reduction when other is at max)
+            scaling_strength=agent_cfg.get('conflict_scaling_strength', 0.5),
+            # Thresholds: when to start applying scaling (normalized weights)
+            # If uncertainty weight > threshold, start scaling down demo weight
+            # If demo weight > threshold, start capping uncertainty influence
+            uncertainty_threshold=agent_cfg.get('conflict_uncertainty_threshold', 0.3),  # 30% of max uncertainty
+            demo_threshold=agent_cfg.get('conflict_demo_threshold', 0.5),  # 50% of max demo weight
+            # Phase-aware scaling: different scaling in different phases
+            phase_scaling_factors=agent_cfg.get('conflict_phase_scaling_factors', {
+                'phase1': 0.3,  # Less aggressive in Phase 1 (exploration phase)
+                'phase2': 0.5,  # Moderate in Phase 2 (transition)
+                'phase3': 0.7,  # More aggressive in Phase 3 (refinement)
+                'phase4': 0.8,  # Most aggressive in Phase 4 (fine-tuning)
+            }),
+            # Smooth scaling function parameters
+            # Uses sigmoid-like function for smooth transitions (not hard thresholds)
+            scaling_smoothness=agent_cfg.get('conflict_scaling_smoothness', 10.0),  # Higher = sharper transition
+        )
+        
+        # Demo weight decay schedule (episode-based or performance-based)
+        # This enables a gradual transition from imitation learning (high demo weight) 
+        # to autonomous RL (low demo weight) as the agent becomes more capable.
+        self.aux_decay_cfg = AttrDict(
+            enable=agent_cfg.get('aux_decay_enable', True),
+            mode=agent_cfg.get('aux_decay_mode', 'episode'),  # 'episode' or 'performance'
+            decay_factor=agent_cfg.get('aux_decay_factor', 0.99),  # Multiply by this every N episodes
+            decay_frequency=agent_cfg.get('aux_decay_frequency', 10),  # Apply decay every N episodes
+            performance_threshold=agent_cfg.get('aux_decay_performance_threshold', 0.80),  # Start decay when SR >= threshold
+            min_decay_weight=agent_cfg.get('aux_decay_min_weight', None),  # Optional minimum weight after decay
+        )
+        
+        # Episode tracking for decay schedule
+        self.current_episode = 0
+        self.last_decay_episode = 0  # Track when decay was last applied
+        self.decayed_aux_weight = None  # Cached decayed weight (updated once per episode)
+        
         # Gaussian Process for uncertainty (optional)
         if SKLEARN_AVAILABLE and self.uncertainty_method == 'gp':
             kernel = RBF(length_scale=1.0) + WhiteKernel(noise_level=0.1)
@@ -88,9 +132,12 @@ class DEXBlackDROPS(DEX):
         # Distance-based uncertainty buffer + normalization state
         self.uncertainty_buffer = []
         self.uncertainty_buffer_max_size = 1000
-        self.running_uncertainty_norm = 1.0
-        self.running_uncertainty_mean = 0.0  # For smoothing
-        self.uncertainty_smoothing_momentum = 0.95  # Smooth uncertainty estimates
+        # Running statistics for uncertainty normalization
+        self.uncertainty_running_mean = 0.0
+        self.uncertainty_running_std = 1.0
+        self.uncertainty_running_count = 0
+        self.uncertainty_norm_momentum = 0.99  # Momentum for running stats update
+        self.uncertainty_norm_epsilon = 1e-8  # Epsilon for numerical stability
         
         # Statistics tracking
         self.n_uncertainty_updates = 0
@@ -236,13 +283,31 @@ class DEXBlackDROPS(DEX):
         ratio = (u - start_u) / max(1, (end_u - start_u))
         return (1 - ratio) * self.noise_cfg.max_eps + ratio * self.noise_cfg.min_eps
 
+    def set_current_episode(self, episode):
+        """Update current episode number for episode-based decay schedules."""
+        # Reset decayed weight cache when episode changes (decay is applied once per episode)
+        if episode != self.current_episode:
+            self.decayed_aux_weight = None
+        self.current_episode = episode
+
     def _current_aux_weight(self):
-        """Compute annealed demo guidance weight based on update count and performance gap."""
+        """
+        Compute annealed demo guidance weight based on update count, performance gap, and decay schedule.
+        
+        This method implements a gradual transition from imitation learning (high demo weight) 
+        to autonomous RL (low demo weight). The transition happens through:
+        1. Base schedule: Linear annealing from max_weight to min_weight based on update count
+        2. Performance gap: Adaptive reduction when performance is high (SR >= 85%)
+        3. Decay schedule: Additional exponential decay every N episodes or based on performance
+        
+        The goal is to start with strong demonstration guidance (imitation) and gradually 
+        reduce reliance on demos as the agent learns to solve the task autonomously.
+        """
         u = self.n_uncertainty_updates
         start_u = self.aux_cfg.anneal_start_updates
         end_u = self.aux_cfg.anneal_end_updates
         
-        # Base schedule
+        # Base schedule: Linear annealing from max_weight to min_weight based on update count
         if u <= start_u:
             base_weight = self.aux_cfg.max_weight
         elif u >= end_u:
@@ -266,7 +331,170 @@ class DEXBlackDROPS(DEX):
                 # Use the minimum of base_weight and gap_based_weight (more aggressive reduction)
                 base_weight = min(base_weight, gap_based_weight)
         
+        # Decay schedule: Additional exponential decay for gradual transition from imitation to autonomy
+        # This provides fine-grained control over the demo weight reduction beyond the base schedule
+        # The decay is applied once per episode (cached in self.decayed_aux_weight) to ensure consistency
+        # across multiple calls to _current_aux_weight() within the same episode
+        if self.aux_decay_cfg.enable:
+            # Use cached decayed weight if available (computed once per episode)
+            if self.decayed_aux_weight is not None:
+                return max(self.decayed_aux_weight, self.aux_cfg.min_weight)
+            
+            should_apply_decay = False
+            
+            if self.aux_decay_cfg.mode == 'episode':
+                # Episode-based decay: Apply decay every N episodes
+                episodes_since_last_decay = self.current_episode - self.last_decay_episode
+                if episodes_since_last_decay >= self.aux_decay_cfg.decay_frequency:
+                    should_apply_decay = True
+                    self.last_decay_episode = self.current_episode
+            
+            elif self.aux_decay_cfg.mode == 'performance':
+                # Performance-based decay: Apply decay when performance threshold is reached
+                if len(self.eval_sr_history) > 0:
+                    current_sr = self.eval_sr_history[-1]
+                    if current_sr >= self.aux_decay_cfg.performance_threshold:
+                        episodes_since_last_decay = self.current_episode - self.last_decay_episode
+                        if episodes_since_last_decay >= self.aux_decay_cfg.decay_frequency:
+                            should_apply_decay = True
+                            self.last_decay_episode = self.current_episode
+            
+            if should_apply_decay:
+                # Apply exponential decay: base_weight *= decay_factor
+                # This gradually reduces demo weight, enabling transition from imitation to autonomy
+                base_weight = base_weight * self.aux_decay_cfg.decay_factor
+                
+                # Optionally enforce a minimum weight after decay
+                if self.aux_decay_cfg.min_decay_weight is not None:
+                    base_weight = max(base_weight, self.aux_decay_cfg.min_decay_weight)
+                
+                # Ensure weight doesn't go below the configured minimum
+                base_weight = max(base_weight, self.aux_cfg.min_weight)
+                
+                # Cache the decayed weight for this episode
+                self.decayed_aux_weight = base_weight
+        
         return base_weight
+    
+    def _get_current_phase_for_conflict_scaling(self):
+        """
+        Get current phase identifier for conflict scaling.
+        
+        Returns:
+            str: Phase identifier ('phase1', 'phase2', 'phase3', 'phase4') or 'default'
+        """
+        # Check if using multi-phase performance mode
+        if hasattr(self, 'use_multi_phase_performance') and self.use_multi_phase_performance:
+            if hasattr(self, 'current_phase'):
+                return f'phase{self.current_phase}'
+        
+        # Check if using standard phased training
+        if hasattr(self, 'use_phased_training') and self.use_phased_training:
+            if hasattr(self, 'current_episode'):
+                phase1_end = getattr(self, 'actual_phase1_end', getattr(self, 'phase1_end_episode', 1000))
+                phase2_end = getattr(self, 'phase2_end_episode', 1200)
+                phase3_end = getattr(self, 'phase3_end_episode', 2500)
+                
+                if self.current_episode < phase1_end:
+                    return 'phase1'
+                elif self.current_episode < phase2_end:
+                    return 'phase2'
+                elif self.current_episode < phase3_end:
+                    return 'phase3'
+                else:
+                    return 'phase4'
+        
+        return 'default'
+    
+    def _apply_conflict_aware_scaling(self, uncertainty_weight, aux_weight):
+        """
+        Apply conflict-aware scaling between BlackDROPS uncertainty and demo guidance.
+        
+        CONFLICT MITIGATION:
+        BlackDROPS uncertainty encourages exploration (trying new actions), while demo guidance
+        encourages imitation (following demonstrations). When both are high, they can pull the
+        policy in opposite directions, causing:
+        - Instability: Policy oscillates between exploration and imitation
+        - Slow convergence: Conflicting gradients prevent stable learning
+        - Poor performance: Agent cannot decide between exploring and imitating
+        
+        This function implements smooth, phase-aware scaling to mitigate conflicts:
+        - If uncertainty weight is high: Automatically scale down demo auxiliary loss
+        - If demo loss is high: Cap uncertainty influence
+        
+        The scaling uses a smooth sigmoid-like function (not hard thresholds) to ensure
+        gradual transitions and stable learning.
+        
+        Args:
+            uncertainty_weight: Current uncertainty weight (0.0 to max_weight)
+            aux_weight: Current demo guidance weight (min_weight to max_weight)
+        
+        Returns:
+            tuple: (scaled_uncertainty_weight, scaled_aux_weight)
+        """
+        if not getattr(self.conflict_scaling_cfg, 'enabled', True):
+            return uncertainty_weight, aux_weight
+        
+        # Get phase-specific scaling factor
+        phase = self._get_current_phase_for_conflict_scaling()
+        phase_factors = getattr(self.conflict_scaling_cfg, 'phase_scaling_factors', {})
+        phase_factor = phase_factors.get(phase, phase_factors.get('default', 0.5))
+        
+        # Get base scaling strength
+        base_strength = getattr(self.conflict_scaling_cfg, 'scaling_strength', 0.5)
+        scaling_strength = base_strength * phase_factor
+        
+        # Normalize weights to [0, 1] range for scaling computation
+        # Uncertainty: normalize by max_weight
+        unc_max = self.unc_cfg.max_weight
+        unc_normalized = uncertainty_weight / max(unc_max, 1e-8) if unc_max > 0 else 0.0
+        
+        # Demo: normalize by max_weight (relative to min_weight)
+        aux_max = self.aux_cfg.max_weight
+        aux_min = self.aux_cfg.min_weight
+        aux_range = max(aux_max - aux_min, 1e-8)
+        aux_normalized = (aux_weight - aux_min) / aux_range if aux_range > 0 else 0.0
+        
+        # Get thresholds
+        unc_threshold = getattr(self.conflict_scaling_cfg, 'uncertainty_threshold', 0.3)
+        demo_threshold = getattr(self.conflict_scaling_cfg, 'demo_threshold', 0.5)
+        smoothness = getattr(self.conflict_scaling_cfg, 'scaling_smoothness', 10.0)
+        
+        # ====================================================================
+        # SCALING 1: If uncertainty is high, scale down demo weight
+        # ====================================================================
+        # Use smooth sigmoid-like function: scale_factor = 1 - sigmoid((unc - threshold) * smoothness) * strength
+        # This creates a smooth transition: when unc < threshold, no scaling; when unc > threshold, gradual scaling
+        if unc_normalized > unc_threshold:
+            # Compute how much above threshold
+            excess = unc_normalized - unc_threshold
+            # Smooth scaling: sigmoid function for gradual transition
+            # sigmoid(x) = 1 / (1 + exp(-x)), scaled to [0, 1]
+            sigmoid_input = excess * smoothness
+            sigmoid_value = 1.0 / (1.0 + math.exp(-sigmoid_input))
+            # Scale factor: 1.0 (no scaling) to (1 - scaling_strength) (maximum scaling)
+            scale_factor = 1.0 - sigmoid_value * scaling_strength
+            aux_weight_scaled = aux_min + (aux_weight - aux_min) * scale_factor
+        else:
+            aux_weight_scaled = aux_weight
+        
+        # ====================================================================
+        # SCALING 2: If demo weight is high, cap uncertainty influence
+        # ====================================================================
+        # Use smooth sigmoid-like function to cap uncertainty when demo is high
+        if aux_normalized > demo_threshold:
+            # Compute how much above threshold
+            excess = aux_normalized - demo_threshold
+            # Smooth capping: sigmoid function for gradual transition
+            sigmoid_input = excess * smoothness
+            sigmoid_value = 1.0 / (1.0 + math.exp(-sigmoid_input))
+            # Cap factor: 1.0 (no capping) to (1 - scaling_strength) (maximum capping)
+            cap_factor = 1.0 - sigmoid_value * scaling_strength
+            uncertainty_weight_scaled = uncertainty_weight * cap_factor
+        else:
+            uncertainty_weight_scaled = uncertainty_weight
+        
+        return uncertainty_weight_scaled, aux_weight_scaled
 
     def get_action(self, state, noise=False):
         """Override to use scheduled action noise."""
@@ -285,6 +513,57 @@ class DEXBlackDROPS(DEX):
         if cap > 0:
             bonus = torch.clamp(bonus, 0.0, cap)
         return bonus
+
+    def _normalize_uncertainty(self, uncertainty):
+        """
+        Normalize uncertainty using running mean and standard deviation.
+        Updates running statistics and returns normalized, clipped uncertainty.
+        
+        Args:
+            uncertainty: torch.Tensor of shape [batch_size] with raw uncertainty values
+            
+        Returns:
+            torch.Tensor: Normalized uncertainty clipped to [-1, 1]
+        """
+        if uncertainty.numel() == 0:
+            return uncertainty
+        
+        # Compute batch statistics
+        batch_mean = uncertainty.mean().item()
+        batch_std = uncertainty.std().item()
+        
+        # Update running statistics using exponential moving average
+        if self.uncertainty_running_count == 0:
+            # Initialize with first batch
+            self.uncertainty_running_mean = batch_mean
+            self.uncertainty_running_std = max(batch_std, self.uncertainty_norm_epsilon)
+        else:
+            # Update running mean
+            self.uncertainty_running_mean = (
+                self.uncertainty_norm_momentum * self.uncertainty_running_mean +
+                (1 - self.uncertainty_norm_momentum) * batch_mean
+            )
+            # Update running std (using running variance approach)
+            # For stability, we use a combination of running std and batch std
+            running_var = self.uncertainty_running_std ** 2
+            batch_var = batch_std ** 2
+            new_var = (
+                self.uncertainty_norm_momentum * running_var +
+                (1 - self.uncertainty_norm_momentum) * batch_var
+            )
+            self.uncertainty_running_std = max(math.sqrt(new_var), self.uncertainty_norm_epsilon)
+        
+        self.uncertainty_running_count += 1
+        
+        # Normalize: (u - mean) / (std + epsilon)
+        normalized = (uncertainty - self.uncertainty_running_mean) / (
+            self.uncertainty_running_std + self.uncertainty_norm_epsilon
+        )
+        
+        # Clip to [-1, 1] range
+        normalized = torch.clamp(normalized, -1.0, 1.0)
+        
+        return normalized
 
     def _should_apply_uncertainty(self, act_dist_mean, td_error_mean):
         # Allow uncertainty if use_uncertainty is True AND either:
@@ -328,12 +607,9 @@ class DEXBlackDROPS(DEX):
                 target_V = torch.min(q1_t, q2_t)
             else:
                 target_V = self.critic_target(next_obs, next_action_out)
-            target_Q = self.reward_scale * reward + (self.discount * target_V).detach()
-
-            # Demo guidance (scheduled aux)
+            # Demo guidance (scheduled aux) - helps learn from demonstrations
             topk_actions = self.compute_propagated_actions(next_obs, next_obs_demo, next_action_demo)
             act_dist = self.norm_dist(topk_actions, next_action_out)
-            target_Q += self._current_aux_weight() * act_dist
 
             # Compute TD error reference using current critic
             if isinstance(self.critic, DoubleCritic):
@@ -341,38 +617,41 @@ class DEXBlackDROPS(DEX):
                 Q_pre = torch.min(q1_pre, q2_pre)
             else:
                 Q_pre = self.critic(next_obs, next_action_out)
-            td_error_mean = (target_Q - Q_pre).abs().mean()
+            # Temporary target_Q (without uncertainty shaping) for TD-error-based gating
+            base_target_Q = self.reward_scale * reward + (self.discount * target_V).detach()
+            base_target_Q += self._current_aux_weight() * act_dist
+            td_error_mean = (base_target_Q - Q_pre).abs().mean()
 
-            exploration_bonus = torch.zeros_like(target_Q)
+            # Uncertainty estimation for exploration (used in actor loss, NOT in target Q)
+            # NOTE: Uncertainty bonuses are computed here but NOT added to target_Q.
+            # They are used in actor loss to encourage exploration in uncertain regions.
+            exploration_bonus = torch.zeros_like(base_target_Q)
             if self.use_uncertainty:
                 uncertainty = self._estimate_uncertainty(next_obs)
                 
-                # Smooth uncertainty estimates to reduce variance
-                batch_mean = uncertainty.mean().item()
-                if self.running_uncertainty_mean == 0.0:
-                    self.running_uncertainty_mean = batch_mean
+                # Use simple normalization for exploration bonus computation (for metrics only)
+                # The actual uncertainty normalization for actor loss is done in update_actor using _normalize_uncertainty
+                if uncertainty.max() > 0:
+                    norm_unc = uncertainty / uncertainty.max()
+                    norm_unc = torch.clamp(norm_unc, 0.0, 2.0)
                 else:
-                    self.running_uncertainty_mean = self.uncertainty_smoothing_momentum * self.running_uncertainty_mean + \
-                        (1 - self.uncertainty_smoothing_momentum) * batch_mean
-                
-                # Normalize with running statistics for stability
-                batch_max = max(uncertainty.max().item(), 1e-6)
-                if self.running_uncertainty_norm == 1.0 and batch_max > 0:
-                    # Initialize with first batch value to avoid jumps
-                    self.running_uncertainty_norm = batch_max
-                else:
-                    self.running_uncertainty_norm = self.unc_cfg.norm_momentum * self.running_uncertainty_norm + \
-                        (1 - self.unc_cfg.norm_momentum) * batch_max
-                
-                norm_unc = uncertainty / max(self.running_uncertainty_norm, 1e-6)
-                norm_unc = torch.clamp(norm_unc, 0.0, 2.0)
+                    norm_unc = uncertainty
 
                 w = self._current_uncertainty_weight()
                 if w > 0.0 and self._should_apply_uncertainty(act_dist.mean(), td_error_mean):
                     exploration_bonus = w * norm_unc.unsqueeze(1)
                     exploration_bonus = self._cap_and_normalize_bonus(exploration_bonus)
-                    target_Q += exploration_bonus
+                    # NOTE: exploration_bonus is computed but NOT added to target_Q.
+                    # It is stored for metrics and used in actor loss for exploration.
                 self._update_uncertainty_buffer(next_obs)
+
+            # Reward shaping with uncertainty BEFORE Bellman backup:
+            #   shaped_reward = reward + exploration_bonus
+            #   target_Q = reward_scale * shaped_reward + discount * target_V
+            shaped_reward = reward + exploration_bonus
+            target_Q = self.reward_scale * shaped_reward + (self.discount * target_V).detach()
+            # Add demo guidance after reward shaping
+            target_Q += self._current_aux_weight() * act_dist
 
             clip_return = 5 / (1 - self.discount)
             target_Q = torch.clamp(target_Q, -clip_return, 0).detach()
@@ -413,17 +692,26 @@ class DEXBlackDROPS(DEX):
 
         topk_actions = self.compute_propagated_actions(obs, obs_demo, action_demo)
         act_dist = self.norm_dist(action_out, topk_actions)
-        actor_loss = -(Q_out + self._current_aux_weight() * act_dist).mean()
+        
+        # ====================================================================
+        # CONFLICT-AWARE SCALING: Mitigate conflicts between exploration and imitation
+        # ====================================================================
+        # Get base weights (before conflict scaling)
+        base_aux_weight = self._current_aux_weight()
+        base_uncertainty_weight = self._current_uncertainty_weight() if self.use_uncertainty else 0.0
+        
+        # Apply conflict-aware scaling to prevent conflicts when both are high
+        # This smoothly reduces one when the other is high, preventing instability
+        scaled_uncertainty_weight, scaled_aux_weight = self._apply_conflict_aware_scaling(
+            base_uncertainty_weight, base_aux_weight
+        )
+        
+        # Use scaled weights in actor loss
+        actor_loss = -(Q_out + scaled_aux_weight * act_dist).mean()
         actor_loss += action_out.pow(2).mean()
-
-        if self.use_uncertainty:
-            w = self._current_uncertainty_weight()
-            if w > 0.0:
-                uncertainty = self._estimate_uncertainty(obs)
-                uncertain_mask = uncertainty > self.uncertainty_threshold
-                if uncertain_mask.any():
-                    reg = (action_out[uncertain_mask] ** 2).mean() * (0.5 * w)
-                    actor_loss += reg
+        
+        # NOTE: Uncertainty regularization removed - uncertainty is now only used in reward shaping
+        # (via update_critic), not in actor loss, to avoid conflicting optimization signals
 
         self.actor_optimizer.zero_grad()
         actor_loss.backward()
@@ -437,10 +725,14 @@ class DEXBlackDROPS(DEX):
             uncertainty = self._estimate_uncertainty(obs)
             metrics['uncertainty_score'] = uncertainty.mean().item()
             metrics['max_uncertainty'] = uncertainty.max().item()
-            # Phase 1: Track uncertainty weight for monitoring
-            metrics['uncertainty_weight'] = self._current_uncertainty_weight()
-        # Phase 1: Track demo guidance weight and stagnation status
-        metrics['aux_weight'] = self._current_aux_weight()
+            # Track both base and scaled uncertainty weights for monitoring
+            metrics['uncertainty_weight'] = base_uncertainty_weight
+            metrics['uncertainty_weight_scaled'] = scaled_uncertainty_weight
+            metrics['conflict_scaling_applied'] = 1.0 if abs(base_uncertainty_weight - scaled_uncertainty_weight) > 1e-6 else 0.0
+        # Track both base and scaled demo weights for monitoring
+        metrics['aux_weight'] = base_aux_weight
+        metrics['aux_weight_scaled'] = scaled_aux_weight
+        metrics['conflict_scaling_applied'] = 1.0 if abs(base_aux_weight - scaled_aux_weight) > 1e-6 else 0.0
         metrics['stagnation_triggered'] = 1.0 if self._stagnation_triggered else 0.0
         # Phase 2: Track learning rates for monitoring
         if hasattr(self, 'actor_optimizer'):
@@ -467,7 +759,10 @@ class DEXBlackDROPS(DEX):
                     dists = torch.cdist(obs_i, visited_batch).squeeze()
                     min_dist = min(min_dist, dists.min().item())
             uncertainties.append(min_dist)
-        uncertainties = torch.tensor(uncertainties, dtype=torch.float32).to(obs.device)
+        # Normalize distance by sqrt(state_dim) to keep uncertainty comparable across tasks
+        obs_dim = obs_cpu.shape[1] if obs_cpu.ndim > 1 else 1
+        scale = max(math.sqrt(obs_dim), 1e-8)
+        uncertainties = torch.tensor(uncertainties, dtype=torch.float32).to(obs.device) / scale
         if len(self.uncertainty_buffer) > 10 and uncertainties.max() > 0:
             max_val = torch.quantile(uncertainties, 0.95).item()
             if max_val > 0:

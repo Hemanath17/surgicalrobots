@@ -1,0 +1,13 @@
+# Minimal Meta-World-specific overlay for DEX training (used by mw_rl)
+
+mw:
+  # Meta-World benchmark (MT10, MT50, or a specific v3 env key)
+  benchmark: MT10
+
+# Default: no demonstrations for Meta-World
+num_demo: 0
+
+# Logging postfix (can be overridden via CLI)
+postfix: metaworld_dex
+
+

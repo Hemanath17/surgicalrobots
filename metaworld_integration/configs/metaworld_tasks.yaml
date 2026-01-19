@@ -1,0 +1,32 @@
+# Meta-World Task Configuration
+# Lists available Meta-World tasks and their settings
+
+# MT10 Benchmark (10 tasks)
+mt10_tasks:
+  - reach-v2
+  - push-v2
+  - pick-place-v2
+  - door-open-v2
+  - drawer-open-v2
+  - drawer-close-v2
+  - button-press-v2
+  - peg-insert-side-v2
+  - window-open-v2
+  - window-close-v2
+
+# MT50 Benchmark (50 tasks)
+# Note: MT50 includes all MT10 tasks plus 40 additional tasks
+mt50_tasks: []  # Auto-populated from Meta-World library
+
+# Task selection for pre-training
+# Options:
+#   - "all": Train on all tasks in benchmark
+#   - "first": Train on first task only (faster, for testing)
+#   - list: Specific task names
+task_selection: "first"  # For single-task pre-training
+
+# Multi-task training settings
+multi_task:
+  enabled: false  # Set to true for multi-task pre-training
+  task_sampling: "uniform"  # Options: uniform, curriculum
+  curriculum_schedule: null  # For curriculum learning

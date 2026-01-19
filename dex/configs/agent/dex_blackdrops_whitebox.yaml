@@ -4,13 +4,13 @@ discount: 0.99
 reward_scale: 1
 n_seed_steps: 1000
 
-actor_lr: 8e-4              # Optimized for 85%+ performance (increased for faster learning)
-critic_lr: 1.1e-3            # Optimized for 85%+ performance (increased for faster learning)
-noise_eps: 0.12              # Optimized exploration for better performance
-aux_weight: 5.5              # Enhanced demo guidance for better learning
+actor_lr: 1e-3               # MATCHED with base DEX
+critic_lr: 1e-3              # MATCHED with base DEX
+noise_eps: 0.1               # MATCHED with base DEX
+aux_weight: 7                # Strong demo guidance (increased from 6 to match early boost)
 p_dist: 2
 k: 5
-soft_target_tau: 0.005       # Faster target updates for better convergence
+soft_target_tau: 0.005       # MATCHED with base DEX
 clip_obs: 200
 norm_clip: 5
 norm_eps: 0.01
@@ -18,18 +18,18 @@ hidden_dim: 256
 sampler:
   type: her_seq
   strategy: future
-  k: 4
-update_epoch: 60             # More updates for faster learning and 85%+ performance
+  k: 6  # Increased from 4 for better goal relabeling
+update_epoch: 50             # Increased from 40 to match DEX-BlackDROPS baseline for faster learning
 
 # Black-DROPS uncertainty parameters (balanced exploration-exploitation)
 use_uncertainty: true
 uncertainty_method: distance  # 'distance' or 'gp'
 
-# Weight schedule (OPTIMIZED FOR 90%+ PERFORMANCE)
-uncertainty_max_weight: 0.22   # Increased exploration for better Phase 1 learning
+# Weight schedule (INCREASED for better early learning - FIX for slow early learning)
+uncertainty_max_weight: 0.20   # Increased from 0.15 to 0.20 for better early exploration (will be overridden by task-specific)
 uncertainty_min_weight: 0.00   # Pure exploitation late
-uncertainty_anneal_start_updates: 12000   # Earlier start for longer exploration phase
-uncertainty_anneal_end_updates: 28000     # Extended exploration for better learning
+uncertainty_anneal_start_updates: 15000   # Start earlier to maintain exploration longer (episode ~300)
+uncertainty_anneal_end_updates: 50000     # Increased from 35000 to 50000 for extended exploration (episode ~1000)
 
 # Safety capping and normalization (balanced for stability + performance)
 uncertainty_bonus_cap_fraction: 0.06      # Balanced cap for effective exploration
@@ -42,13 +42,13 @@ uncertainty_demo_conflict_act_dist_thresh: 0.010  # Balanced threshold
 uncertainty_td_gate: true
 uncertainty_td_gate_quantile: 0.50
 
-# Performance-based adaptive mechanisms (OPTIMIZED FOR 85%+ PERFORMANCE)
-uncertainty_performance_cutoff_sr: 0.85  # Disable uncertainty at 85% SR for better exploitation
+# Performance-based adaptive mechanisms (OPTIMIZED FOR 85% MEAN SR)
+uncertainty_performance_cutoff_sr: 0.90  # Disable uncertainty at 90% SR (increased from 85% to allow more exploration)
 eval_history_size: 5  # Track last N eval results for trend analysis
 
-# Adaptive learning rate (OPTIMIZED FOR 85%+ PERFORMANCE)
+# Adaptive learning rate (MATCHED with DEX-BlackDROPS for Phase 1 consistency)
 adaptive_lr_enabled: true
-adaptive_lr_sr_threshold: 0.80  # Start fine-tuning earlier at 80% SR for better convergence
+adaptive_lr_sr_threshold: 0.90  # MATCHED with DEX-BlackDROPS for Phase 1 consistency
 
 # GP settings (if method=gp)
 gp_update_freq: 200
@@ -60,22 +60,28 @@ noise_anneal_end_updates: ${agent.uncertainty_anneal_end_updates}
 # Additional noise reduction for consistency
 noise_anneal_rate: 0.95  # Faster noise reduction for more consistent actions
 
-# Demo guidance (aux) schedule (optimized for better learning)
-aux_max_weight: ${agent.aux_weight}
-aux_min_weight: 4.5          # Higher minimum for better demo guidance throughout
+# Demo guidance (aux) schedule (strong guidance for early learning)
+aux_max_weight: ${agent.aux_weight}  # 7 for strong early learning (increased from 6)
+aux_min_weight: 6.0          # Keep strong demo guidance longer (increased from 5.0 for sustained learning)
 aux_anneal_start_updates: ${agent.uncertainty_anneal_start_updates}
 aux_anneal_end_updates: ${agent.uncertainty_anneal_end_updates}
+
+# Early-phase learning boost (extended to 800 episodes for 82% target)
+early_phase1_actor_lr: 1.3e-3  # 30% higher for faster early learning (increased from 1.2e-3)
+early_phase1_critic_lr: 1.3e-3  # 30% higher for faster early learning (increased from 1.2e-3)
+early_phase1_end_episode: 800  # Extended boost for first 800 episodes (from 600 for sustained acceleration)
+early_phase1_aux_weight: 8  # Stronger demo guidance (8 vs 7) for first 800 episodes
 
 # TD3-style stability controls
 td3_policy_noise: 0.2   # scaled by max_action internally
 td3_noise_clip: 0.5     # scaled by max_action internally
 td3_policy_delay: 2
 
-# Late-phase fine-tuning (OPTIMIZED FOR 85%+ MEAN SR, 100% MAX SR)
-late_phase_sr_threshold: 0.80  # Activate fine-tuning earlier at 80% SR for better convergence
-late_phase_update_multiplier: 2.0  # More aggressive fine-tuning for 85%+ performance
-late_phase_tau_scale: 0.75  # Slower target updates for stability during fine-tuning
-late_phase_replay_k_boost: 3  # Enhanced HER boost for better learning
+# Late-phase fine-tuning (STABILIZED for 80% target)
+late_phase_sr_threshold: 0.75  # Start fine-tuning when SR >= 75% (aligned with WhiteBox activation)
+late_phase_update_multiplier: 1.5  # Moderate updates (reduced from 2.0 for stability)
+late_phase_tau_scale: 0.80  # Moderate target updates (from 0.75) for stability
+late_phase_replay_k_boost: 2  # Moderate HER samples (reduced from 3 for stability)
 
 # Phase 1: Adaptive Stagnation Detection
 stagnation_detection_enabled: true
@@ -91,16 +97,16 @@ progressive_uncertainty_gap_scale: 0.1  # Scaling factor: gap * scale * max_weig
 # Phase 1: Performance-Gap-Based Demo Guidance
 gap_based_aux_enabled: true
 
-# Phase 2: Adaptive Learning Rate Schedule (OPTIMIZED FOR 85%+ PERFORMANCE)
+# Phase 2: Adaptive Learning Rate Schedule (MATCHED with DEX-BlackDROPS for Phase 1 consistency)
 adaptive_lr_schedule_enabled: true
-adaptive_lr_min_actor_factor: 0.3  # Lower minimum for more aggressive learning
-adaptive_lr_max_actor_factor: 1.2  # Higher maximum for faster convergence
-adaptive_lr_min_critic_factor: 0.4  # Lower minimum for more aggressive learning
-adaptive_lr_max_critic_factor: 1.2  # Higher maximum for faster convergence
-adaptive_lr_improvement_boost: 1.10  # More aggressive boost when improving
-adaptive_lr_stagnation_boost: 1.15  # More aggressive boost when stagnant
-adaptive_lr_reduction_factor: 0.93  # Faster reduction when performance is high
-adaptive_lr_baseline_sr: 0.70  # Lower baseline to boost learning earlier
+adaptive_lr_min_actor_factor: 0.3  # MATCHED with DEX-BlackDROPS for Phase 1 consistency
+adaptive_lr_max_actor_factor: 1.0  # MATCHED with DEX-BlackDROPS for Phase 1 consistency
+adaptive_lr_min_critic_factor: 0.5  # MATCHED with DEX-BlackDROPS for Phase 1 consistency
+adaptive_lr_max_critic_factor: 1.0  # MATCHED with DEX-BlackDROPS for Phase 1 consistency
+adaptive_lr_improvement_boost: 1.1  # MATCHED with DEX-BlackDROPS for Phase 1 consistency
+adaptive_lr_stagnation_boost: 1.15  # MATCHED with DEX-BlackDROPS for Phase 1 consistency
+adaptive_lr_reduction_factor: 0.95  # MATCHED with DEX-BlackDROPS for Phase 1 consistency
+adaptive_lr_baseline_sr: 0.85  # MATCHED with DEX-BlackDROPS for Phase 1 consistency
 
 # ============================================
 # Half White Box Physics Integration
@@ -111,22 +117,75 @@ whitebox:
   use_workspace_constraints: true  # Keep workspace constraints for safety only
   use_force_limits: false  # Set to true if force sensors available
   
-  # Phased Training Strategy (TARGET: 90%+ Mean SR after episode 1500+, Outperform DEX)
+  # Phased Training Strategy (Config-driven, no hardcoding)
   phased_training:
     enabled: true  # Enable phased training strategy
-    phase1_end_episode: 750   # Episodes 0-750: DEX+BlackDROPS only (TARGET: 75-80% SR)
-    phase2_end_episode: 1100  # Episodes 750-1100: Gradual transition (350 episodes - extended for stability)
-    phase3_end_episode: 1500  # Episodes 1100-1500: Refinement (TARGET: 88-90% SR)
-    phase3_enable_uncertainty: false  # Phase 3 (1100+): WhiteBox refinement (TARGET: 90%+ SR)
+    phase1_end_episode: 1000  # Phase 1: DEX+BlackDROPS only (pure exploration)
+    phase2_end_episode: 1200  # Phase 2: Transition period (gradual WhiteBox activation)
+    phase3_end_episode: 2500  # Phase 3: WhiteBox fine-tuning (config-driven, no hardcoding)
+    phase3_whitebox_enabled: true  # Enable WhiteBox in Phase 3 (SurRoL only, auto-disabled for MetaWorld)
+    phase4_whitebox_enabled: true  # Enable WhiteBox in Phase 4 (SurRoL only, auto-disabled for MetaWorld)
+    phase3_enable_uncertainty: true  # Keep uncertainty enabled for stability
+    phase3_uncertainty_min_weight: 0.02  # Keep 2% uncertainty in Phase 3 for stability
+    phase4_end_episode: 3000  # Phase 4: Extended fine-tuning (optional, defaults to phase3_end if not set)
     
-    # Performance gating for transition
-    transition_sr_threshold: 0.75  # Only start transition if SR > 75%
-    extend_phase1_if_below_sr: true  # Extend Phase 1 if SR < threshold at episode 750
-    max_phase1_extension: 250  # Maximum episodes to extend Phase 1 (up to episode 1000)
+    # Performance gating for transition (Config-driven thresholds)
+    transition_sr_threshold: 0.50  # Minimum SR to allow Phase 2 transition
+    extend_phase1_if_below_sr: true  # Extend Phase 1 if SR < threshold
+    max_phase1_extension: 200  # Maximum episodes to extend Phase 1
+    
+    # Adaptive WhiteBox Activation (Config-driven, no hardcoding)
+    adaptive_activation:
+      enabled: true  # Enable adaptive activation based on performance and uncertainty
+      rolling_sr_window_size: 5  # Window size for rolling success rate (number of evaluations)
+      rolling_sr_threshold: 0.70  # Enable WhiteBox if rolling SR < threshold
+      uncertainty_mean_window_size: 100  # Window size for uncertainty mean tracking (number of updates)
+      uncertainty_collapse_threshold: 0.10  # Enable WhiteBox if uncertainty mean < threshold (uncertainty collapsed)
+      sr_target: 0.85  # Target SR - enable WhiteBox if SR < target AND uncertainty collapsed
+      min_evaluations_for_activation: 3  # Minimum evaluations needed before adaptive activation
+    
+    # Task-specific transition thresholds (RELAXED for earlier activation)
+    task_specific_transition_threshold:
+      needle_pick:
+        transition_sr_threshold: 0.40  # REDUCED from 0.75 to 0.40: Activate earlier
+        extend_phase1_if_below_sr: true
+        max_phase1_extension: 200  # Extend Phase 1 if SR < 40%
+      gauze_retrieve:
+        transition_sr_threshold: 0.35  # REDUCED from 0.75 to 0.35: Activate earlier
+        extend_phase1_if_below_sr: true
+        max_phase1_extension: 200  # Extend Phase 1 if SR < 35%
+      peg_transfer:
+        transition_sr_threshold: 0.20  # Very low threshold for PegTransfer (hardest task)
+        extend_phase1_if_below_sr: true
+        max_phase1_extension: 300  # More extension allowed for PegTransfer
     
     # Fallback mechanism: Fallback to DEX-only if performance drops
     fallback_enabled: true  # Enable fallback to DEX-only mode
-    fallback_threshold: 0.03  # 3% drop threshold to trigger fallback (lowered for faster response)
+    fallback_threshold: 0.05  # 5% drop threshold to trigger fallback (increased from 3% to be less aggressive)
+    
+    # Task-specific phased training overrides (FIXED: Earlier activation for faster learning)
+    task_specific_phased_training:
+      needle_pick:
+        phase1_end_episode: 800  # REDUCED from 1700 to 800: Faster transition to WhiteBox
+        phase2_end_episode: 1000  # REDUCED from 1800 to 1000: Earlier WhiteBox activation
+        phase3_end_episode: 2500  # EXTENDED from 2000 to 2500: More training time
+        phase3_enable_uncertainty: true  # Keep uncertainty enabled for stability
+        phase3_uncertainty_min_weight: 0.02  # Keep 2% uncertainty in late phase
+        blend_factor: 0.005  # 0.5% WhiteBox intervention (MINIMAL - fine-tuning only)
+      peg_transfer:
+        phase1_end_episode: 1000  # DEX+BlackDROPS only until episode 1000
+        phase2_end_episode: 1200  # Transition period
+        phase3_end_episode: 2500  # Extended training
+        phase3_enable_uncertainty: true  # Keep uncertainty enabled
+        phase3_uncertainty_min_weight: 0.05  # Keep 5% uncertainty (PegTransfer needs more)
+        blend_factor: 0.01  # 1% WhiteBox intervention (slightly more for PegTransfer)
+      gauze_retrieve:
+        phase1_end_episode: 900  # REDUCED from 1800 to 900: Faster transition
+        phase2_end_episode: 1100  # REDUCED from 1900 to 1100: Earlier activation
+        phase3_end_episode: 2500  # EXTENDED from 2000 to 2500: More training time
+        phase3_enable_uncertainty: true  # Keep uncertainty enabled
+        phase3_uncertainty_min_weight: 0.03  # Keep 3% uncertainty
+        blend_factor: 0.003  # 0.3% WhiteBox intervention (MINIMAL)
   
   # Workspace limits (default for PSM, will be overridden by task if available)
   workspace_limits:
@@ -136,16 +195,93 @@ whitebox:
   
   # Soft correction configuration
   soft_correction_enabled: true  # Enable soft correction for all components
-  blend_factor: 0.18  # 18% correction, 82% original (reduced for less interference)
+  blend_factor: 0.18  # 18% correction, 82% original (reduced for less interference) - FALLBACK ONLY
   
-  # Fusion weights (OPTIMIZED FOR 90%+ PERFORMANCE)
-  physics_weight: 0.03  # 3% intervention for better guidance
-  physics_anneal_start: 750   # Start when WhiteBox is enabled (episode 750, aligned with phase boundary)
-  physics_anneal_end: 1100    # End when transition completes (episode 1100, aligned with phase boundary)
+  # Maximum blend cap (applied after scheduler computation)
+  max_blend: 0.18  # Global maximum blend factor cap (can be overridden per task)
+  
+  # Task-specific max blend caps (override global max_blend)
+  task_specific_max_blend:
+    needle_pick: 0.005  # 0.5% max for NeedlePick
+    peg_transfer: 0.18  # 18% max for PegTransfer (use global)
+    gauze_retrieve: 0.01  # 1% max for GauzeRetrieve
+  
+  # Progressive blend scheduler (unified blend factor computation)
+  blend_scheduler:
+    enabled: true  # Enable progressive blend scheduler (replaces legacy blend factor resolution)
+    min_blend: 0.01  # Minimum blend at start of Phase 3
+    max_blend: 0.18  # Maximum blend target (will be capped by global/task max_blend)
+    pre_phase3_blend: 0.0  # Blend before Phase 3 (usually 0.0)
+    
+    # Component weights (must sum to 1.0, will be normalized)
+    phase_progress_weight: 0.4  # Weight for phase progress component
+    uncertainty_decay_weight: 0.3  # Weight for uncertainty decay component
+    sr_plateau_weight: 0.3  # Weight for success rate plateau component
+    
+    # Uncertainty decay parameters
+    initial_uncertainty: 0.5  # Expected initial uncertainty in Phase 3
+    target_uncertainty: 0.05  # Target uncertainty (fully decayed)
+    
+    # Success rate plateau parameters
+    sr_plateau_threshold: 0.01  # Variance threshold for SR plateau detection
+    sr_min_threshold: 0.70  # Minimum SR to consider plateau component
+    
+    # Smoothing (prevents sudden blend changes)
+    smoothing_enabled: true  # Enable exponential smoothing
+    smoothing_factor: 0.1  # Smoothing strength (0.0 = no smoothing, 1.0 = no change)
+  
+  # Task-specific blend factors (override default for specific tasks) - FALLBACK ONLY (when scheduler disabled)
+  task_specific_blend_factor:
+    needle_pick: 0.005  # 0.5% intervention for NeedlePick (MINIMAL - fine-tuning only)
+    peg_transfer: 0.18  # Use default for PegTransfer
+    gauze_retrieve: 0.001  # 0.1% intervention for GauzeRetrieve (MINIMAL - fine-tuning only)
+  
+  # Adaptive blend factor based on performance (1% intervention - already minimal)
+  adaptive_blend_factor_config:
+    enabled: false  # Disable adaptive blend factor (using fixed 1% intervention)
+    sr_threshold_low: 0.75  # Low SR threshold
+    sr_threshold_medium: 0.85  # Medium SR threshold
+    sr_threshold_high: 0.90  # High SR threshold
+    blend_factor_low: 0.01  # 1% intervention (fixed minimal)
+    blend_factor_medium: 0.01  # 1% intervention (fixed minimal)
+    blend_factor_high: 0.01  # 1% intervention (fixed minimal)
+  
+  # Task-specific adaptive blend factor (override for GauzeRetrieve) - DISABLED (using fixed 1%)
+  task_specific_adaptive_blend_factor:
+    gauze_retrieve:
+      enabled: false  # Disable adaptive blend factor (using fixed 1% intervention)
+      sr_threshold_low: 0.75  # Lower threshold for GauzeRetrieve
+      sr_threshold_medium: 0.85  # Medium threshold for GauzeRetrieve
+      sr_threshold_high: 0.90  # High threshold
+      blend_factor_low: 0.01  # 1% intervention (fixed minimal)
+      blend_factor_medium: 0.01  # 1% intervention (fixed minimal)
+      blend_factor_high: 0.01  # 1% intervention (fixed minimal)
+  
+  # Fusion weights (MINIMAL INTERVENTION - 1% for late-phase fine-tuning)
+  physics_weight: 0.01  # 1% intervention for minimal guidance (aligned with blend_factor)
+  physics_anneal_start: 1600   # Start when WhiteBox is enabled (episode 1600, aligned with phase boundary)
+  physics_anneal_end: 1700    # End when transition completes (episode 1700, aligned with phase boundary)
   # Adaptive physics weight based on performance
   adaptive_physics_weight: true  # ENABLED - adapt weight based on performance
-  physics_weight_min: 0.02  # Minimum 2% intervention
-  physics_weight_max: 0.04  # Maximum 4% intervention
+  physics_weight_min: 0.01  # Minimum 1% intervention
+  physics_weight_max: 0.03  # Maximum 3% intervention
+  
+  # Task-specific physics annealing (override default for specific tasks)
+  task_specific_physics_anneal:
+    needle_pick:
+      physics_anneal_start: 1600  # Start when WhiteBox activates for NeedlePick (episode 1600, aligned with phase boundary)
+      physics_anneal_end: 1700  # End when transition completes (episode 1700, aligned with phase boundary)
+    peg_transfer:
+      # Use default values
+    gauze_retrieve:
+      physics_anneal_start: 1600  # Start when WhiteBox activates for GauzeRetrieve (episode 1600, aligned with phase boundary)
+      physics_anneal_end: 1700  # End when transition completes (episode 1700, aligned with phase boundary)
+  
+  # Task-specific physics weights (override default for specific tasks) - 1% INTERVENTION
+  task_specific_physics_weight:
+    needle_pick: 0.01  # 1% general physics for NeedlePick (MINIMAL - fine-tuning only)
+    peg_transfer: 0.03  # Use default for PegTransfer
+    gauze_retrieve: 0.01  # 1% general physics for GauzeRetrieve (MINIMAL - fine-tuning only)
   
   # Constraint penalties (OPTIMIZED FOR 85%+ PERFORMANCE)
   constraint_penalty: 0.001  # Lenient - minimal interference for better learning
@@ -159,14 +295,21 @@ whitebox:
   
   # Task-specific physics configurations
   task_physics:
-    # NeedlePick task physics (MORE LENIENT)
+    # NeedlePick task physics (ENABLED with lenient parameters for precision guidance)
     needle_pick:
-      enabled: false  # DISABLED by default - too strict, causing learning issues
-      grasp_tolerance: 0.2  # Increased tolerance (was 0.05)
-      approach_angle_tolerance: 0.5  # Increased tolerance (was 0.2)
-      max_grasp_force: 20.0  # Increased force limit (was 10.0)
-      optimal_grasp_height: 0.02  # Increased height (was 0.01)
-      grasp_approach_speed: 0.05  # Increased speed (was 0.02)
+      enabled: true  # ENABLED - provides precision guidance for needle grasping
+      # Lenient parameters to guide without interfering
+      grasp_tolerance: 0.05  # Lenient grasp tolerance (5cm)
+      approach_angle_tolerance: 0.2  # Lenient approach angle (radians)
+      max_grasp_force: 15.0  # Moderate grasp force (Newtons)
+      optimal_grasp_height: 0.03  # Optimal height for needle grasping (meters)
+      grasp_approach_speed: 0.02  # Moderate approach speed (m/s)
+      max_force: 10.0  # Newtons (same as GauzeRetrieve)
+      max_torque: 0.5  # Nm (same as GauzeRetrieve)
+      grasp_stability_threshold: 0.02  # meters (same as GauzeRetrieve)
+      approach_speed: 0.015  # m/s (same as GauzeRetrieve)
+      contact_force_limit: 5.0  # Newtons (same as GauzeRetrieve)
+      grasp_force_limit: 8.0  # Newtons (same as GauzeRetrieve)
     
     # PegTransfer task physics
     peg_transfer:
@@ -178,13 +321,337 @@ whitebox:
       horizontal_movement_speed: 0.03  # m/s
       lift_height: 0.02  # meters above peg board
     
-    # Tissue Manipulation task physics
+    # Tissue Manipulation task physics (used for GauzeRetrieve)
     tissue_manipulation:
-      enabled: true
+      enabled: true  # ENABLED - provides guidance for gauze manipulation
       max_force: 10.0  # Newtons
       max_torque: 0.5  # Nm
       grasp_stability_threshold: 0.02  # meters
       approach_speed: 0.015  # m/s
       contact_force_limit: 5.0  # Newtons
       grasp_force_limit: 8.0  # Newtons
+
+# ============================================
+# Task-Specific Hyperparameter Overrides
+# ============================================
+# These override global values for specific tasks to optimize performance
+
+task_specific_hyperparameters:
+  # GauzeRetrieve-specific optimizations (TARGET: 80%+ Mean SR - ALL PRIORITIES IMPLEMENTED)
+  gauze_retrieve:
+    # Meta-World Fine-Tuning: FIXED for faster early learning
+    metaworld_finetuning:
+      enabled: true  # Enable Meta-World specific fine-tuning settings
+      warmup_episodes: 50  # DEPRECATED: Use adaptive_warmup instead (kept for backward compatibility)
+      warmup_update_epoch: 15  # Reduced update frequency during warm-up
+      
+      # Adaptive warm-up (replaces fixed warmup_episodes)
+      adaptive_warmup:
+        enabled: true  # Enable adaptive warm-up detection
+        min_episodes: 10  # Minimum warm-up episodes (safety)
+        max_episodes: 200  # Maximum warm-up episodes (safety cap)
+        obs_norm_stability_window: 10  # Episodes to check for observation norm stability
+        obs_norm_variance_threshold: 0.01  # Variance threshold for observation norm stability
+        td_error_variance_window: 20  # Episodes to check for TD error variance
+        td_error_variance_threshold: 0.05  # Variance threshold for TD error stability
+        disable_whitebox_during_warmup: true  # Disable WhiteBox during warm-up
+        disable_uncertainty_during_warmup: true  # Disable uncertainty during warm-up
+      
+      # Phase-based learning rates (FURTHER INCREASED for faster early learning)
+      phase1_actor_lr: 6e-4  # INCREASED from 4e-4 (60% of base LR, episodes 0-500)
+      phase1_critic_lr: 7e-4  # INCREASED from 5e-4 (70% of base LR, episodes 0-500)
+      phase2_actor_lr: 6e-4  # 60% of base LR (episodes 500-1000)
+      phase2_critic_lr: 8e-4  # 80% of base LR (episodes 500-1000)
+      phase3_actor_lr: 9e-4  # 90% of base LR (episodes 1000-1500)
+      phase3_critic_lr: 1e-3  # 100% of base LR (episodes 1000-1500)
+      phase4_actor_lr: 1e-3  # 100% of base LR (episodes 1500-2000)
+      phase4_critic_lr: 1e-3  # 100% of base LR (episodes 1500-2000)
+      
+      # Layer freezing (freeze early layers, fine-tune only later layers)
+      freeze_early_layers: true
+      num_frozen_layers: 1  # Freeze first 1 layer of actor and critic
+      
+      # Normalizer reset (prevents MetaWorld stats leak into SurRoL)
+      reset_obs_norm: true  # Re-initialize observation normalizer
+      reset_goal_norm: true  # Re-initialize goal normalizer
+      norm_warmup_episodes: 50  # Episodes for normalizer re-accumulation (matches warmup_episodes)
+    
+    # Priority 2: Increased uncertainty for better exploration (IMPROVED for 85% target)
+    uncertainty_max_weight: 0.25  # Increased from 0.20 to 0.25 for stronger exploration
+    uncertainty_anneal_start_updates: 15000  # Start earlier (episode ~300)
+    uncertainty_anneal_end_updates: 50000  # Extend until episode ~1000 (reduced from 60000 for Meta-World)
+    
+    # Priority 4: Increased base aux_weight for stronger demo guidance (10 vs 9 previous, 7 global)
+    aux_weight: 10  # Stronger demo guidance for GauzeRetrieve (increased from 9 for Meta-World)
+    
+    # Priority 4: Increased aux min weight for sustained guidance (9.0 vs 8.0 previous, 6.0 global)
+    aux_min_weight: 9.0  # Keep strong demo guidance longer for GauzeRetrieve (increased from 8.0)
+    
+    # Priority 1: Strengthened early learning boost (conservative for Meta-World)
+    early_phase1_actor_lr: 3e-4  # Conservative for Meta-World fine-tuning (reduced from 1.8e-3)
+    early_phase1_critic_lr: 4e-4  # Conservative for Meta-World fine-tuning (reduced from 1.8e-3)
+    early_phase1_end_episode: 500  # First 500 episodes (reduced from 1000 for Meta-World)
+    early_phase1_aux_weight: 11  # Very strong demo guidance (increased from 10 for Meta-World)
+    
+    # Priority 3: Minimal WhiteBox intervention (0.1% for final phase)
+    whitebox_phase1_end_episode: 1800  # DEX+BlackDROPS only until episode 1800
+    whitebox_phase2_end_episode: 1900  # Short transition (100 episodes)
+    whitebox_phase3_end_episode: 2000  # Final phase with 0.1% intervention
+    
+    # Multi-Phase Performance-Based Configuration (TARGET: 70%→80%→90%→100% SR Phased Performance)
+    use_multi_phase_performance: true  # Enable multi-phase performance-based training
+    
+    # Phase 1 (0-500): Target 50% SR (FIXED for faster early learning)
+    phase1_end_episode: 500
+    phase1_target_sr: 0.50
+    phase1_uncertainty_max_weight: 0.30  # FURTHER increased from 0.28 for maximum early exploration
+    phase1_actor_lr: 6e-4  # FURTHER increased from 5e-4 for faster learning
+    phase1_critic_lr: 7e-4  # FURTHER increased from 6e-4 for faster learning
+    phase1_aux_weight: 13  # FURTHER increased from 12 for maximum demo guidance
+    phase1_aux_min_weight: 12  # Increased from 11
+    phase1_whitebox_enabled: false  # No WhiteBox in Phase 1
+    phase1_update_epoch: 90  # FURTHER increased from 80 for maximum updates
+    
+    # Phase 2 (500-1000): Target 80% SR (IMPROVED for 85% target)
+    phase2_end_episode: 1000
+    phase2_target_sr: 0.80
+    phase2_uncertainty_max_weight: 0.18  # Increased from 0.15 for more exploration
+    phase2_actor_lr: 7e-4  # Increased from 6e-4
+    phase2_critic_lr: 9e-4  # Increased from 8e-4
+    phase2_aux_weight: 10  # Strong demo guidance (increased from 9 for Meta-World)
+    phase2_aux_min_weight: 9  # Keep strong guidance (increased from 8)
+    phase2_whitebox_enabled: false  # No WhiteBox in Phase 2
+    phase2_update_epoch: 55  # Increased from 50
+    
+    # Phase 3 (1000-1800): Target 90% SR
+    phase3_end_episode: 1800
+    phase3_target_sr: 0.90
+    phase3_uncertainty_max_weight: 0.08  # 8% for low exploration (GauzeRetrieve needs more than NeedlePick)
+    phase3_uncertainty_min_weight: 0.05  # Keep 5% minimum
+    phase3_actor_lr: 9e-4  # Approaching full rate for Meta-World (reduced from 1.2e-3)
+    phase3_critic_lr: 1e-3  # Full rate for Meta-World (reduced from 1.2e-3)
+    phase3_aux_weight: 9  # Moderate-strong demo guidance (increased from 8 for Meta-World)
+    phase3_aux_min_weight: 8  # Keep moderate-strong guidance (increased from 7)
+    phase3_whitebox_enabled: false  # Disable WhiteBox for Meta-World (changed from true)
+    phase3_whitebox_blend_start: 0.0  # Disabled
+    phase3_whitebox_blend_end: 0.0  # Disabled
+    phase3_update_epoch: 40  # Standard updates
+    
+    # Phase 4 (1800-2000): Target 100% SR
+    phase4_end_episode: 2000
+    phase4_target_sr: 1.00
+    phase4_uncertainty_max_weight: 0.03  # 3% for very low exploration
+    phase4_uncertainty_min_weight: 0.02  # 2% minimum
+    phase4_actor_lr: 1e-3  # Full rate for Meta-World (increased from 0.8e-3)
+    phase4_critic_lr: 1e-3  # Full rate for Meta-World (increased from 0.8e-3)
+    phase4_aux_weight: 8  # Moderate-strong demo guidance (increased from 7 for Meta-World)
+    phase4_aux_min_weight: 7  # Keep moderate-strong guidance (increased from 6)
+    phase4_whitebox_enabled: false  # Disable WhiteBox for Meta-World (changed from true)
+    phase4_whitebox_blend_start: 0.0  # Disabled
+    phase4_whitebox_blend_end: 0.0  # Disabled
+    phase4_maintenance_mode: true  # Enable maintenance mode
+    phase4_noise_eps: 0.01  # Minimal noise
+    phase4_tau: 0.001  # Faster target updates
+    phase4_update_epoch: 40  # Standard updates
+    
+    # Performance-based gating
+    performance_gating_enabled: true  # Enable performance-based phase transitions
+    phase_transition_sr_tolerance: 0.02  # 2% tolerance (e.g., 68% for 70% target)
+    extend_phase_if_below_target: true  # Extend phase if target not met
+    max_phase_extension: 200  # Maximum episodes to extend a phase
+  
+  # PegTransfer-specific optimizations (TARGET: Improve from 35% to 60%+ Mean SR with Meta-World)
+  peg_transfer:
+    # Multi-Phase Performance-Based Configuration
+    use_multi_phase_performance: true  # Enable multi-phase performance-based training
+    
+    # Meta-World Fine-Tuning: AGGRESSIVE learning rates for 85% target
+    metaworld_finetuning:
+      enabled: true  # Enable Meta-World specific fine-tuning settings
+      warmup_episodes: 50  # DEPRECATED: Use adaptive_warmup instead (kept for backward compatibility)
+      warmup_update_epoch: 15  # Reduced update frequency during warm-up
+      
+      # Adaptive warm-up (replaces fixed warmup_episodes)
+      adaptive_warmup:
+        enabled: true  # Enable adaptive warm-up detection
+        min_episodes: 10  # Minimum warm-up episodes (safety)
+        max_episodes: 200  # Maximum warm-up episodes (safety cap)
+        obs_norm_stability_window: 10  # Episodes to check for observation norm stability
+        obs_norm_variance_threshold: 0.01  # Variance threshold for observation norm stability
+        td_error_variance_window: 20  # Episodes to check for TD error variance
+        td_error_variance_threshold: 0.05  # Variance threshold for TD error stability
+        disable_whitebox_during_warmup: true  # Disable WhiteBox during warm-up
+        disable_uncertainty_during_warmup: true  # Disable uncertainty during warm-up
+      
+      # Phase-based learning rates (AGGRESSIVELY increased for 85% target)
+      phase1_actor_lr: 6e-4  # Increased from 4e-4 (60% of base LR, episodes 0-500)
+      phase1_critic_lr: 7e-4  # Increased from 5e-4 (70% of base LR, episodes 0-500)
+      phase2_actor_lr: 8e-4  # Increased from 5e-4 (80% of base LR, episodes 500-1000)
+      phase2_critic_lr: 9e-4  # Increased from 7e-4 (90% of base LR, episodes 500-1000)
+      phase3_actor_lr: 1e-3  # Increased from 8e-4 (100% of base LR, episodes 1000-1500)
+      phase3_critic_lr: 1e-3  # 100% of base LR (episodes 1000-1500)
+      phase4_actor_lr: 1e-3  # 100% of base LR (episodes 1500-2000)
+      phase4_critic_lr: 1e-3  # 100% of base LR (episodes 1500-2000)
+      
+      # Layer freezing (REDUCED for PegTransfer - was preventing learning)
+      freeze_early_layers: false  # DISABLED - PegTransfer needs full network learning
+      num_frozen_layers: 0  # No frozen layers
+      
+      # Normalizer reset (prevents MetaWorld stats leak into SurRoL)
+      reset_obs_norm: true  # Re-initialize observation normalizer
+      reset_goal_norm: true  # Re-initialize goal normalizer
+      norm_warmup_episodes: 50  # Episodes for normalizer re-accumulation (matches warmup_episodes)
+    
+    # Phase 1 (0-500): Target 20% SR (AGGRESSIVELY IMPROVED for 85% target)
+    phase1_end_episode: 500
+    phase1_target_sr: 0.20
+    phase1_uncertainty_max_weight: 0.40  # AGGRESSIVELY increased from 0.32 to 0.40 for maximum exploration
+    phase1_actor_lr: 6e-4  # AGGRESSIVELY increased from 4e-4 for much faster learning
+    phase1_critic_lr: 7e-4  # AGGRESSIVELY increased from 5e-4 for much faster learning
+    phase1_aux_weight: 16  # AGGRESSIVELY increased from 14 for maximum demo guidance
+    phase1_aux_min_weight: 14  # Increased from 12
+    phase1_whitebox_enabled: false  # Disable WhiteBox (PegTransfer: most complex, no interference)
+    phase1_update_epoch: 120  # AGGRESSIVELY increased from 100 for maximum updates per episode
+    
+    # Phase 2 (500-1000): Target 40% SR (AGGRESSIVELY IMPROVED for 85% target)
+    phase2_end_episode: 1000
+    phase2_target_sr: 0.40
+    phase2_uncertainty_max_weight: 0.30  # AGGRESSIVELY increased from 0.25 for more exploration
+    phase2_actor_lr: 8e-4  # AGGRESSIVELY increased from 6e-4
+    phase2_critic_lr: 9e-4  # AGGRESSIVELY increased from 8e-4
+    phase2_aux_weight: 15  # AGGRESSIVELY increased from 13 for stronger demo guidance
+    phase2_aux_min_weight: 13  # Increased from 11
+    phase2_whitebox_enabled: false  # Keep disabled
+    phase2_update_epoch: 110  # AGGRESSIVELY increased from 90 for more updates
+    
+    # Phase 3 (1000-1500): Target 60% SR (AGGRESSIVELY IMPROVED for 85% target)
+    phase3_end_episode: 1500
+    phase3_target_sr: 0.60
+    phase3_uncertainty_max_weight: 0.20  # AGGRESSIVELY increased from 0.15 for more exploration
+    phase3_uncertainty_min_weight: 0.08  # Increased from 0.05 minimum
+    phase3_actor_lr: 1e-3  # Increased from 9e-4 to full rate
+    phase3_critic_lr: 1e-3
+    phase3_aux_weight: 13  # AGGRESSIVELY increased from 11
+    phase3_aux_min_weight: 12  # Increased from 10
+    phase3_whitebox_enabled: false  # Keep disabled
+    phase3_update_epoch: 90  # AGGRESSIVELY increased from 70
+    
+    # Phase 4 (1500-2500): Target 85%+ SR (EXTENDED training + AGGRESSIVE improvements)
+    phase4_end_episode: 2500  # EXTENDED from 2000 to 2500 for more training
+    phase4_target_sr: 0.85  # Target 85%
+    phase4_uncertainty_max_weight: 0.12  # AGGRESSIVELY increased from 0.10 for more exploration
+    phase4_uncertainty_min_weight: 0.06  # Increased from 0.05 minimum
+    phase4_actor_lr: 1e-3  # Full rate
+    phase4_critic_lr: 1e-3
+    phase4_aux_weight: 12  # AGGRESSIVELY increased from 10
+    phase4_aux_min_weight: 11  # Increased from 9
+    phase4_whitebox_enabled: false  # Keep disabled for PegTransfer
+    phase4_update_epoch: 80  # AGGRESSIVELY increased from 60
+    
+    # Performance-based gating
+    performance_gating_enabled: true
+    phase_transition_sr_tolerance: 0.03  # 3% tolerance (more lenient for PegTransfer)
+    extend_phase_if_below_target: true
+    max_phase_extension: 300  # More extension allowed for PegTransfer
+  
+  # NeedlePick-specific optimizations (TARGET: 70%→85%→95%→100% SR Phased Performance - OPTIMIZED FOR 85% MEAN SR)
+  needle_pick:
+    # Multi-Phase Performance-Based Configuration
+    use_multi_phase_performance: true  # Enable multi-phase performance-based training
+    
+    # Meta-World Fine-Tuning: FIXED for faster early learning
+    metaworld_finetuning:
+      enabled: true  # Enable Meta-World specific fine-tuning settings
+      warmup_episodes: 50  # DEPRECATED: Use adaptive_warmup instead (kept for backward compatibility)
+      warmup_update_epoch: 15  # Reduced update frequency during warm-up
+      
+      # Adaptive warm-up (replaces fixed warmup_episodes)
+      adaptive_warmup:
+        enabled: true  # Enable adaptive warm-up detection
+        min_episodes: 10  # Minimum warm-up episodes (safety)
+        max_episodes: 200  # Maximum warm-up episodes (safety cap)
+        obs_norm_stability_window: 10  # Episodes to check for observation norm stability
+        obs_norm_variance_threshold: 0.01  # Variance threshold for observation norm stability
+        td_error_variance_window: 20  # Episodes to check for TD error variance
+        td_error_variance_threshold: 0.05  # Variance threshold for TD error stability
+        disable_whitebox_during_warmup: true  # Disable WhiteBox during warm-up
+        disable_uncertainty_during_warmup: true  # Disable uncertainty during warm-up
+      
+      # Phase-based learning rates (INCREASED for faster early learning)
+      phase1_actor_lr: 6e-4  # INCREASED from 3e-4 (60% of base LR, episodes 0-500)
+      phase1_critic_lr: 7e-4  # INCREASED from 4e-4 (70% of base LR, episodes 0-500)
+      phase2_actor_lr: 6e-4  # 60% of base LR (episodes 500-1000)
+      phase2_critic_lr: 8e-4  # 80% of base LR (episodes 500-1000)
+      phase3_actor_lr: 9e-4  # 90% of base LR (episodes 1000-1500)
+      phase3_critic_lr: 1e-3  # 100% of base LR (episodes 1000-1500)
+      phase4_actor_lr: 1e-3  # 100% of base LR (episodes 1500-2000)
+      phase4_critic_lr: 1e-3  # 100% of base LR (episodes 1500-2000)
+      
+      # Layer freezing (freeze early layers, fine-tune only later layers)
+      freeze_early_layers: true
+      num_frozen_layers: 1  # Freeze first 1 layer of actor and critic (less aggressive than PegTransfer)
+      
+      # Normalizer reset (prevents MetaWorld stats leak into SurRoL)
+      reset_obs_norm: true  # Re-initialize observation normalizer
+      reset_goal_norm: true  # Re-initialize goal normalizer
+      norm_warmup_episodes: 50  # Episodes for normalizer re-accumulation (matches warmup_episodes)
+    
+    # Phase 1 (0-500): Target 70% SR - ACCELERATED LEARNING (FIXED for faster early learning)
+    phase1_end_episode: 500
+    phase1_target_sr: 0.70
+    phase1_uncertainty_max_weight: 0.28  # FURTHER increased from 0.25 for maximum early exploration
+    phase1_actor_lr: 6e-4  # FURTHER increased from 5e-4 for faster learning
+    phase1_critic_lr: 7e-4  # FURTHER increased from 6e-4 for faster learning
+    phase1_aux_weight: 12  # FURTHER increased from 11 for maximum demo guidance
+    phase1_aux_min_weight: 11  # Increased from 10
+    phase1_whitebox_enabled: false  # No WhiteBox in Phase 1 (keep disabled for free learning)
+    phase1_update_epoch: 80  # FURTHER increased from 70 for maximum updates
+    
+    # Phase 2 (500-1000): Target 85% SR - STEADY IMPROVEMENT
+    phase2_end_episode: 1000
+    phase2_target_sr: 0.85
+    phase2_uncertainty_max_weight: 0.10  # 10% for moderate exploration (reduced from 12%)
+    phase2_actor_lr: 6e-4  # Conservative for Meta-World (reduced from 1.3e-3)
+    phase2_critic_lr: 8e-4  # Conservative for Meta-World (reduced from 1.3e-3)
+    phase2_aux_weight: 9  # Strong demo guidance (increased from 8 for Meta-World)
+    phase2_aux_min_weight: 8  # Keep strong guidance (increased from 7)
+    phase2_whitebox_enabled: false  # No WhiteBox in Phase 2
+    phase2_update_epoch: 40  # Standard updates
+    
+    # Phase 3 (1000-1800): Target 95% SR - IMPROVED STABILITY
+    phase3_end_episode: 1800
+    phase3_target_sr: 0.95
+    phase3_uncertainty_max_weight: 0.00  # 0% - disable exploration completely (reduced from 5%)
+    phase3_uncertainty_min_weight: 0.00  # 0% minimum (reduced from 3%)
+    phase3_actor_lr: 9e-4  # Approaching full rate for Meta-World (increased from 7e-4)
+    phase3_critic_lr: 1e-3  # Full rate for Meta-World (increased from 7e-4)
+    phase3_aux_weight: 8  # Moderate-strong demo guidance (increased from 7 for Meta-World)
+    phase3_aux_min_weight: 7  # Keep moderate guidance (increased from 6)
+    phase3_whitebox_enabled: false  # Disable WhiteBox for Meta-World (changed from true)
+    phase3_whitebox_blend_start: 0.0  # Disabled
+    phase3_whitebox_blend_end: 0.0  # Disabled
+    phase3_update_epoch: 40  # Standard updates
+    
+    # Phase 4 (1800-2500): Target 100% SR - MAINTAIN HIGH SR (EXTENDED + IMPROVED for consistency)
+    phase4_end_episode: 2500  # EXTENDED from 2000 to 2500 for more training
+    phase4_target_sr: 1.00
+    phase4_uncertainty_max_weight: 0.03  # Increased from 0.02 for minimal exploration to maintain performance
+    phase4_uncertainty_min_weight: 0.03  # Increased from 0.02 minimum
+    phase4_actor_lr: 1e-3  # Full rate for Meta-World (increased from 3e-4)
+    phase4_critic_lr: 1e-3  # Full rate for Meta-World (increased from 3e-4)
+    phase4_aux_weight: 8  # Increased from 7 for stronger guidance
+    phase4_aux_min_weight: 7  # Increased from 6
+    phase4_whitebox_enabled: false  # Disable WhiteBox (changed from true - no interference)
+    phase4_whitebox_blend_start: 0.0  # Disabled
+    phase4_whitebox_blend_end: 0.0  # Disabled
+    phase4_maintenance_mode: true  # Enable maintenance mode
+    phase4_noise_eps: 0.0  # No noise (reduced from 0.01)
+    phase4_tau: 0.0005  # Slower target updates (reduced from 0.001)
+    phase4_update_epoch: 50  # Increased from 40 for more updates
+    
+    # Performance-based gating
+    performance_gating_enabled: true  # Enable performance-based phase transitions
+    phase_transition_sr_tolerance: 0.02  # 2% tolerance (e.g., 68% for 70% target)
+    extend_phase_if_below_target: true  # Extend phase if target not met
+    max_phase_extension: 200  # Maximum episodes to extend a phase
 

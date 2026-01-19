@@ -1,0 +1,36 @@
+# Meta-World Integration Configuration
+# Add this to your train.yaml config or override via command line
+
+metaworld:
+  # Enable/disable Meta-World integration
+  enabled: false
+  
+  # Benchmark selection (MT10, MT50, etc.)
+  benchmark: MT10
+  
+  # Automatic pre-training
+  # If true, automatically runs pre-training if weights don't exist
+  auto_pretrain: true
+  
+  # Pre-trained weights path
+  # Options:
+  #   - "auto": Auto-detect latest checkpoint
+  #   - Path string: Explicit path to checkpoint
+  #   - null: Don't load pre-trained weights
+  pretrained_weights: "auto"
+  
+  # Checkpoint directory for pre-trained weights
+  checkpoint_dir: checkpoints/metaworld
+  
+  # Pre-training configuration
+  pretrain:
+    # Number of training steps for pre-training
+    # Default: 1000 episodes * 500 steps/episode = 500000 steps
+    n_train_steps: 500000
+    
+    # Evaluation frequency
+    n_eval: 10
+    
+    # Checkpoint saving frequency
+    n_save: 5
+

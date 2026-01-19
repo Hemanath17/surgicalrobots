@@ -49,12 +49,20 @@ def main(cfg):
     elif "blackdrops" not in str(cfg.postfix):
         cfg.postfix = f"{cfg.postfix}_blackdrops"
     
+    # Set WandB to False by default (can be overridden via command line)
+    # Check command line overrides first
+    import sys
+    use_wb_override = any('use_wb=True' in arg for arg in sys.argv)
+    if not use_wb_override:
+        cfg.use_wb = False
+    
     # Set WandB project name separately if using wandb
     if cfg.use_wb:
         original_project = cfg.project_name if hasattr(cfg, 'project_name') else "dex"
         cfg.project_name = f"{original_project}_blackdrops"
     
     print(f"Using device: {cfg.device}")
+    print(f"WandB enabled: {cfg.use_wb}")
     exp = RLTrainer(cfg)
     exp.train()
 

@@ -3,30 +3,28 @@ Summary Statistics Bar Chart Visualization
 
 This script generates a comprehensive bar chart comparing performance statistics
 across all three tasks (NeedlePick-v0, PegTransfer-v0, GauzeRetrieve-v0) and
-all three models (DEX, DEX-BlackDROPS, DEX-BlackDROPS-WhiteBox).
+all five models (DEX, DEX-BlackDROPS, meta_dex, DEX-BlackDROPS-WhiteBox, metaworld).
 
 Metrics Visualized:
 1. Mean Success Rate: Average success rate across all evaluation episodes
-2. Max Success Rate: Maximum success rate achieved during training
-3. Final Success Rate: Average success rate of the last 10% of episodes (convergence performance)
 
-The visualization uses grouped bar charts where:
-- X-axis: Tasks (NeedlePick-v0, PegTransfer-v0, GauzeRetrieve-v0)
+The visualization uses bar charts where:
+- X-axis: Methods (DEX, DEX-BlackDROPS, meta_dex, DEX-BlackDROPS-WhiteBox, metaworld)
 - Y-axis: Success Rate (0.0 to 1.0, displayed as percentage)
-- Groups: Three bars per task representing DEX, DEX-BlackDROPS, DEX-BlackDROPS-WhiteBox
-- Colors: Blue (DEX), Orange (DEX-BlackDROPS), Green (DEX-BlackDROPS-WhiteBox)
+- Colors: Blue (DEX), Red (DEX-BlackDROPS), Black (meta_dex), Green (DEX-BlackDROPS-WhiteBox), Orange (metaworld)
 
 Data Source:
-- Reads eval.csv files from exp_local/<task>/<method>/d<demo>/s<seed>[_blackdrops]/
-- Automatically detects available seeds for each method
-- Uses latest available seed for each method if not specified
+- Reads eval.csv files from output_logs/<task>/<method>/seed<seed>/eval.csv
+- DEX uses seeds 1, 2, 3
+- Other methods use seeds 100, 101, 102
+- Averages across specified seeds for each method
 
 Usage:
-    python Plots/summary_statistics.py [--root ./exp_local] [--demo 100] [--seed <seed>] [--save output.png]
+    python Plots/summary_statistics.py [--root .] [--demo 100] [--save output.png]
 
 Output:
-    Saves a high-resolution PNG image to the Plots folder with three subplots
-    showing Mean SR, Max SR, and Final SR comparisons.
+    Saves a high-resolution PNG image to the Plots folder for each task
+    showing Mean Success Rate comparisons.
 """
 
 import argparse
@@ -92,53 +90,26 @@ def extract_series(rows: Optional[list], key_episode: str = 'episode',
     return episodes, rewards, srs
 
 
-def find_available_seed(root: str, task: str, demo: int, method: str) -> Optional[int]:
-    """
-    Find available seed for a given method (DEX, DEX-BlackDROPS, or DEX-BlackDROPS-WhiteBox).
-    
-    Args:
-        root: Root directory for experiments
-        task: Task name (e.g., 'NeedlePick-v0')
-        demo: Number of demos used
-        method: Method name ('DEX', 'DEX-BlackDROPS', or 'DEX-BlackDROPS-WhiteBox')
-    
-    Returns:
-        Latest available seed number, or None if not found
-    """
-    if method == 'DEX':
-        base_dir = os.path.join(root, task, 'DEX', f'd{demo}')
-        pattern = 's'
-        suffix = ''
-    elif method == 'DEX-BlackDROPS':
-        base_dir = os.path.join(root, task, 'DEX-BlackDROPS', f'd{demo}')
-        pattern = 's'
-        suffix = '_blackdrops'
-    elif method == 'DEX-BlackDROPS-WhiteBox':
-        base_dir = os.path.join(root, task, 'DEX-BlackDROPS-WhiteBox', f'd{demo}')
-        pattern = 's'
-        suffix = '_blackdrops'
-    else:
-        return None
-    
-    if not os.path.exists(base_dir):
-        return None
-    
-    seeds = []
-    for item in os.listdir(base_dir):
-        if item.startswith(pattern) and item.endswith(suffix):
-            try:
-                seed_str = item[len(pattern):].replace(suffix, '')
-                seed_num = int(seed_str)
-                eval_path = os.path.join(base_dir, item, 'eval.csv')
-                if os.path.exists(eval_path):
-                    seeds.append(seed_num)
-            except ValueError:
-                continue
-    
-    if not seeds:
-        return None
-    
-    return max(seeds)  # Return latest available seed
+def get_task_folder_name(task: str) -> str:
+    """Map task name to output_logs folder name."""
+    task_mapping = {
+        'NeedlePick-v0': 'NeedlePick',
+        'PegTransfer-v0': 'PegTransfer',
+        'GauzeRetrieve-v0': 'Gauzeretrieve'
+    }
+    return task_mapping.get(task, task.replace('-v0', ''))
+
+
+def get_method_folder_name(method: str) -> str:
+    """Map method name to output_logs folder name."""
+    method_mapping = {
+        'DEX': 'DEX',
+        'DEX-BlackDROPS': 'DEX_BD',
+        'meta_dex': 'meta_dex',
+        'DEX-BlackDROPS-WhiteBox': 'DEX_BD_WB',
+        'metaworld': 'metaworld'
+    }
+    return method_mapping.get(method, method)
 
 
 def calculate_statistics(srs: List[float]) -> Dict[str, float]:
@@ -173,46 +144,53 @@ def calculate_statistics(srs: List[float]) -> Dict[str, float]:
     }
 
 
-def load_task_data(root: str, task: str, demo: int, seed: Optional[int] = None) -> Dict[str, Dict[str, float]]:
+def load_task_data(root: str, task: str, demo: int) -> Dict[str, Dict[str, float]]:
     """
-    Load evaluation data for all three methods for a given task.
+    Load evaluation data for all five methods for a given task, averaging across specified seeds.
     
     Args:
-        root: Root directory for experiments
+        root: Root directory (should be DEX folder containing output_logs)
         task: Task name
-        demo: Number of demos
-        seed: Optional seed to use (if None, uses latest available)
+        demo: Number of demos (kept for compatibility, not used with output_logs)
     
     Returns:
-        Dictionary with method names as keys and statistics as values
+        Dictionary with method names as keys and statistics as values (averaged across seeds)
     """
-    methods = ['DEX', 'DEX-BlackDROPS', 'DEX-BlackDROPS-WhiteBox']
+    methods = ['DEX', 'DEX-BlackDROPS', 'meta_dex', 'DEX-BlackDROPS-WhiteBox', 'metaworld']
     results = {}
+    task_folder = get_task_folder_name(task)
+    output_logs_root = os.path.join(root, 'output_logs')
     
     for method in methods:
-        # Find available seed
-        available_seed = find_available_seed(root, task, demo, method)
-        if available_seed is None:
+        # Define seeds to use: DEX uses 1,2,3; others use 100,101,102
+        if method == 'DEX':
+            seeds_to_use = [1, 2, 3]
+        else:
+            seeds_to_use = [100, 101, 102]
+        
+        method_folder = get_method_folder_name(method)
+        
+        # Load data from all seeds and collect statistics
+        all_stats = []
+        for use_seed in seeds_to_use:
+            eval_path = os.path.join(output_logs_root, task_folder, method_folder, f'seed{use_seed}', 'eval.csv')
+            eval_data = load_csv(eval_path)
+            if eval_data:
+                _, _, srs = extract_series(eval_data)
+                stats = calculate_statistics(srs)
+                all_stats.append(stats)
+        
+        if not all_stats:
             results[method] = {'mean': 0.0, 'max': 0.0, 'final': 0.0}
             continue
         
-        # Use specified seed if available, otherwise use latest
-        use_seed = seed if (seed is not None and seed <= available_seed) else available_seed
-        
-        # Build path
-        if method == 'DEX':
-            eval_path = os.path.join(root, task, 'DEX', f'd{demo}', f's{use_seed}', 'eval.csv')
-        elif method == 'DEX-BlackDROPS':
-            eval_path = os.path.join(root, task, 'DEX-BlackDROPS', f'd{demo}', 
-                                   f's{use_seed}_blackdrops', 'eval.csv')
-        else:  # DEX-BlackDROPS-WhiteBox
-            eval_path = os.path.join(root, task, 'DEX-BlackDROPS-WhiteBox', f'd{demo}', 
-                                   f's{use_seed}_blackdrops', 'eval.csv')
-        
-        # Load and process data
-        eval_data = load_csv(eval_path)
-        _, _, srs = extract_series(eval_data)
-        results[method] = calculate_statistics(srs)
+        # Average statistics across all seeds
+        avg_stats = {
+            'mean': sum(s['mean'] for s in all_stats) / len(all_stats),
+            'max': sum(s['max'] for s in all_stats) / len(all_stats),
+            'final': sum(s['final'] for s in all_stats) / len(all_stats)
+        }
+        results[method] = avg_stats
     
     return results
 
@@ -222,12 +200,10 @@ def main():
     ap = argparse.ArgumentParser(
         description='Generate summary statistics bar chart for all tasks and methods'
     )
-    ap.add_argument('--root', type=str, default='./exp_local', 
-                   help='Experiments root directory')
+    ap.add_argument('--root', type=str, default='.', 
+                   help='Root directory (should be DEX folder containing output_logs)')
     ap.add_argument('--demo', type=int, default=100, 
-                   help='Number of demos used (directory component)')
-    ap.add_argument('--seed', type=int, default=None, 
-                   help='Seed to use for all methods (if not specified, uses latest available)')
+                   help='Number of demos used (directory component, kept for compatibility)')
     ap.add_argument('--save', type=str, default='summary_statistics.png', 
                    help='Output plot filename')
     ap.add_argument('--show', action='store_true', 
@@ -241,7 +217,6 @@ def main():
     
     # Set seaborn style for better quality plots
     sns.set_style("whitegrid")
-    sns.set_palette("husl")
     plt.rcParams['figure.dpi'] = 100
     plt.rcParams['savefig.dpi'] = 300
     plt.rcParams['font.size'] = 10
@@ -252,84 +227,101 @@ def main():
     plt.rcParams['legend.fontsize'] = 10
     plt.rcParams['figure.titlesize'] = 14
     
-    # Define methods in order: DEX > DEX-BlackDROPS > DEX-BlackDROPS-WhiteBox
-    methods = ['DEX', 'DEX-BlackDROPS', 'DEX-BlackDROPS-WhiteBox']
-    method_labels = ['DEX', 'DEX-BlackDROPS', 'DEX-BlackDROPS-WhiteBox']
-    # Professional color palette: Blue, Orange, Green
-    colors = ['#2E86AB', '#F24236', '#06A77D']  # Modern, vibrant colors
+    # Define methods in order: DEX, DEX-BlackDROPS, meta_dex, DEX-BlackDROPS-WhiteBox, metaworld
+    methods = ['DEX', 'DEX-BlackDROPS', 'meta_dex', 'DEX-BlackDROPS-WhiteBox', 'metaworld']
+    method_labels = ['DEX', 'DEX-BLACKDROPS', 'META_DEX', 'DEX-BLACKDROPS-WHITEBOX', 'METAWORLD']
+    # Color palette: Blue, Red, Black, Green, Orange
+    colors = ['#2E86AB', '#F24236', '#000000', '#06A77D', '#FF8C00']
     
     # Load data for all tasks
     all_data = {}
     for task in tasks:
         print(f'Loading data for {task}...')
-        all_data[task] = load_task_data(args.root, task, args.demo, args.seed)
-    
-    # Prepare data for plotting
-    metrics = ['mean', 'max', 'final']
-    metric_labels = ['Mean Success Rate', 'Max Success Rate', 'Final Success Rate']
+        all_data[task] = load_task_data(args.root, task, args.demo)
     
     # Generate separate visualization for each task
     script_dir = os.path.dirname(os.path.abspath(__file__))
-    seed_info = f"Seed: {args.seed}" if args.seed else "Latest seeds"
+    seed_info = "DEX: seeds 1,2,3 | Others: seeds 100,101,102"
     
     for task, task_label in zip(tasks, task_labels):
-        # Create figure with 3 subplots (one for each metric) for this task
-        fig, axes = plt.subplots(1, 3, figsize=(18, 6))
+        # Create figure with single subplot for Mean SR
+        fig, ax = plt.subplots(1, 1, figsize=(12, 7))
         fig.patch.set_facecolor('white')
         
-        # Set up bar positions (3 methods per metric)
+        # Set up bar positions (5 methods)
         x = np.arange(len(methods))  # Method positions
-        width = 0.65  # Width of bars
+        width = 0.7  # Width of bars
         
-        # Plot each metric
-        for metric_idx, (metric, metric_label) in enumerate(zip(metrics, metric_labels)):
-            ax = axes[metric_idx]
+        # Collect data for Mean SR and task
+        method_values = []
+        for method in methods:
+            method_values.append(all_data[task][method]['mean'])
+        
+        # Create bars with seaborn styling
+        bars = ax.bar(x, method_values, width, 
+                     color=colors, alpha=0.85, 
+                     edgecolor='white', linewidth=2.0,
+                     capsize=0)
+        
+        # Add value labels on top of bars with better styling
+        max_value = max(method_values) if method_values else 1.0
+        y_max = max(1.0, max_value * 1.25)  # Ensure enough room for labels
+        
+        for i, (bar, value, method) in enumerate(zip(bars, method_values, methods)):
+            height = bar.get_height()
             
-            # Collect data for this metric and task
-            method_values = []
-            for method in methods:
-                method_values.append(all_data[task][method][metric])
+            # Check if this is meta_dex (black bar) by method name
+            is_meta_dex = method == 'meta_dex'
             
-            # Create bars with seaborn styling
-            bars = ax.bar(x, method_values, width, 
-                         color=colors, alpha=0.85, 
-                         edgecolor='white', linewidth=2.0,
-                         capsize=0)
+            # Position label above the bar with consistent spacing
+            label_offset = max(0.02, y_max * 0.02)  # At least 2% of y_max or 0.02
+            label_y = height + label_offset
             
-            # Add value labels on top of bars with better styling
-            for bar, value in zip(bars, method_values):
-                height = bar.get_height()
-                # Use black text without background box
-                ax.text(bar.get_x() + bar.get_width()/2., height + 0.03,
+            # For meta_dex (black bar), use white text on white background box for visibility
+            # For others, use black text
+            if is_meta_dex:
+                # White text on white background box for maximum visibility on black bar
+                ax.text(bar.get_x() + bar.get_width()/2., label_y,
+                       f'{value:.1%}',
+                       ha='center', va='bottom', 
+                       fontsize=12, fontweight='bold',
+                       color='black',
+                       bbox=dict(boxstyle='round,pad=0.3', facecolor='white', edgecolor='black', linewidth=1.5, alpha=0.95))
+            else:
+                # Black text for other bars
+                ax.text(bar.get_x() + bar.get_width()/2., label_y,
                        f'{value:.1%}',
                        ha='center', va='bottom', 
                        fontsize=12, fontweight='bold',
                        color='black')
-            
-            # Customize subplot with seaborn styling
-            ax.set_ylabel('Success Rate', fontsize=12, fontweight='bold', labelpad=10)
-            ax.set_title(metric_label, fontsize=13, fontweight='bold', pad=15)
-            ax.set_xticks(x)
-            ax.set_xticklabels(method_labels, fontsize=11, rotation=0, ha='center', fontweight='medium')
-            ax.set_ylim(0, 1.2)  # Leave room for value labels
-            ax.set_yticks(np.arange(0, 1.3, 0.2))
-            ax.set_yticklabels([f'{i:.0%}' for i in np.arange(0, 1.3, 0.2)], fontsize=10)
-            
-            # Enhanced grid styling
-            ax.grid(True, alpha=0.3, axis='y', linestyle='--', linewidth=0.8)
-            ax.set_axisbelow(True)
-            
-            # Add horizontal line at 100% for reference
-            ax.axhline(y=1.0, color='#666666', linestyle='--', linewidth=1.5, alpha=0.6, zorder=0)
-            
-            # Remove top and right spines for cleaner look
-            ax.spines['top'].set_visible(False)
-            ax.spines['right'].set_visible(False)
-            ax.spines['left'].set_linewidth(1.2)
-            ax.spines['bottom'].set_linewidth(1.2)
+        
+        # Customize subplot with seaborn styling
+        ax.set_ylabel('Mean Success Rate', fontsize=13, fontweight='bold', labelpad=10)
+        ax.set_title('Mean Success Rate Comparison', fontsize=14, fontweight='bold', pad=15)
+        ax.set_xticks(x)
+        ax.set_xticklabels(method_labels, fontsize=10, rotation=15, ha='right', fontweight='medium')
+        ax.set_ylim(0, y_max)  # Dynamic ylim based on max value
+        # Set y-ticks dynamically based on y_max
+        y_tick_step = 0.2 if y_max <= 1.2 else 0.25
+        y_ticks = np.arange(0, y_max + y_tick_step, y_tick_step)
+        ax.set_yticks(y_ticks)
+        ax.set_yticklabels([f'{i:.0%}' for i in y_ticks], fontsize=10)
+        
+        # Enhanced grid styling
+        ax.grid(True, alpha=0.3, axis='y', linestyle='--', linewidth=0.8)
+        ax.set_axisbelow(True)
+        
+        # Add horizontal line at 100% for reference
+        ax.axhline(y=1.0, color='#666666', linestyle='--', linewidth=1.5, alpha=0.6, zorder=0)
+        
+        # Remove top and right spines for cleaner look
+        ax.spines['top'].set_visible(False)
+        ax.spines['right'].set_visible(False)
+        ax.spines['left'].set_linewidth(1.2)
+        ax.spines['bottom'].set_linewidth(1.2)
         
         # Add overall title for this task with better styling
-        fig.suptitle(f'{task_label} - Performance Summary Statistics (d{args.demo})\n{seed_info}', 
+        fig.suptitle(f'{task_label} - Mean Success Rate Comparison\n{seed_info}', 
                      fontsize=16, fontweight='bold', y=0.98, 
                      bbox=dict(boxstyle='round,pad=0.5', facecolor='#f0f0f0', alpha=0.8))
         
@@ -353,18 +345,18 @@ def main():
         plt.close()  # Close figure to free memory
     
     # Print summary statistics table
-    print('\n' + '='*80)
+    print('\n' + '='*90)
     print('SUMMARY STATISTICS TABLE')
-    print('='*80)
-    print(f"{'Task':<20} {'Method':<25} {'Mean SR':<12} {'Max SR':<12} {'Final SR':<12}")
-    print('-'*80)
+    print('='*90)
+    print(f"{'Task':<20} {'Method':<30} {'Mean SR':<12}")
+    print('-'*90)
     
     for task, task_label in zip(tasks, task_labels):
         for method, method_label in zip(methods, method_labels):
             stats = all_data[task][method]
-            print(f'{task_label:<20} {method_label:<25} '
-                  f'{stats["mean"]:>10.2%}  {stats["max"]:>10.2%}  {stats["final"]:>10.2%}')
-        print('-'*80)
+            print(f'{task_label:<20} {method_label:<30} '
+                  f'{stats["mean"]:>10.2%}')
+        print('-'*90)
     
     if args.show:
         plt.show()

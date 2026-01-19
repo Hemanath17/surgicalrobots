@@ -67,3 +67,6 @@ build/
 
 ## flake8
 .flake8
+
+# Exclude docs folder
+/docs/

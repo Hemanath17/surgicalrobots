@@ -1,0 +1,15 @@
+2026-01-08 18:51:59,317 INFO    MainThread:93920 [wandb_setup.py:_flush():81] Current SDK version is 0.22.2
+2026-01-08 18:51:59,317 INFO    MainThread:93920 [wandb_setup.py:_flush():81] Configure stats pid to 93920
+2026-01-08 18:51:59,317 INFO    MainThread:93920 [wandb_setup.py:_flush():81] Loading settings from /Users/hemanatharumugam/.config/wandb/settings
+2026-01-08 18:51:59,317 INFO    MainThread:93920 [wandb_setup.py:_flush():81] Loading settings from /Users/hemanatharumugam/Documents/Avatar creation/DEX/DEX/wandb/settings
+2026-01-08 18:51:59,317 INFO    MainThread:93920 [wandb_setup.py:_flush():81] Loading settings from environment variables
+2026-01-08 18:51:59,317 INFO    MainThread:93920 [wandb_init.py:setup_run_log_directory():705] Logging user logs to /Users/hemanatharumugam/Documents/Avatar creation/DEX/DEX/output_logs/NeedlePick/DEX/seed200/wandb/run-20260108_185159-3pkrwg7y/logs/debug.log
+2026-01-08 18:51:59,317 INFO    MainThread:93920 [wandb_init.py:setup_run_log_directory():706] Logging internal logs to /Users/hemanatharumugam/Documents/Avatar creation/DEX/DEX/output_logs/NeedlePick/DEX/seed200/wandb/run-20260108_185159-3pkrwg7y/logs/debug-internal.log
+2026-01-08 18:51:59,317 INFO    MainThread:93920 [wandb_init.py:init():832] calling init triggers
+2026-01-08 18:51:59,317 INFO    MainThread:93920 [wandb_init.py:init():837] wandb.init called with sweep_config: {}
+config: {'agent_name': 'DEX', 'agent_device': 'cpu', 'agent_discount': 0.99, 'agent_reward_scale': 1, 'agent_n_seed_steps': 1000, 'agent_actor_lr': 0.001, 'agent_critic_lr': 0.001, 'agent_noise_eps': 0.1, 'agent_aux_weight': 5, 'agent_p_dist': 2, 'agent_k': 5, 'agent_soft_target_tau': 0.005, 'agent_clip_obs': 200, 'agent_norm_clip': 5, 'agent_norm_eps': 0.01, 'agent_hidden_dim': 256, 'agent_sampler_type': 'her_seq', 'agent_sampler_strategy': 'future', 'agent_sampler_k': 4, 'agent_update_epoch': 40, 'cwd': '/Users/hemanatharumugam/Documents/Avatar creation/DEX/DEX/exp_local/NeedlePick-v0/DEX/d100/s200', 'n_train_steps': 100001, 'n_eval': 10, 'n_save': 5, 'n_log': 100, 'num_demo': 100, 'n_seed_steps': 1000, 'replay_buffer_capacity': 100000, 'batch_size': 128, 'device': 'cpu', 'seed': 200, 'task': 'NeedlePick-v0', 'postfix': None, 'dont_save': False, 'n_eval_episodes': 20, 'use_wb': True, 'project_name': 'dex', 'entity_name': 'thuang22', 'mpi_rank': 0, 'mpi_is_chef': True, 'mpi_num_workers': 1, '_wandb': {}}
+2026-01-08 18:51:59,317 INFO    MainThread:93920 [wandb_init.py:init():880] starting backend
+2026-01-08 18:51:59,544 INFO    MainThread:93920 [wandb_init.py:init():883] sending inform_init request
+2026-01-08 18:51:59,570 INFO    MainThread:93920 [wandb_init.py:init():891] backend started and connected
+2026-01-08 18:51:59,574 INFO    MainThread:93920 [wandb_init.py:init():961] updated telemetry
+2026-01-08 18:51:59,602 INFO    MainThread:93920 [wandb_init.py:init():985] communicating run to backend with 90.0 second timeout

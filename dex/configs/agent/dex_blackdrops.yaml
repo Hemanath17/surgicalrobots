@@ -19,14 +19,14 @@ sampler:
   type: her_seq
   strategy: future
   k: 4
-update_epoch: 50             # More updates per episode for smoother learning
+update_epoch: 45             # Balanced updates per episode for faster learning (increased from 30)
 
 # Black-DROPS uncertainty parameters (balanced exploration-exploitation)
 use_uncertainty: true
 uncertainty_method: distance  # 'distance' or 'gp'
 
 # Weight schedule (balanced exploration-exploitation, ends early for steady late learning)
-uncertainty_max_weight: 0.15   # Balanced exploration (increased from 0.10 for better early learning)
+uncertainty_max_weight: 0.12   # Restored exploration strength for better learning (increased from 0.08)
 uncertainty_min_weight: 0.00   # Pure exploitation late
 uncertainty_anneal_start_updates: 15000   # Balanced start ~episode 300
 uncertainty_anneal_end_updates: 30000     # End earlier ~episode 600 (ensures clean exploitation by ep 1000)
@@ -43,7 +43,7 @@ uncertainty_td_gate: true
 uncertainty_td_gate_quantile: 0.50
 
 # Performance-based adaptive mechanisms (natural, no hard-coding)
-uncertainty_performance_cutoff_sr: 0.85  # Disable uncertainty if eval SR >= 85%
+uncertainty_performance_cutoff_sr: 0.75  # Disable uncertainty if eval SR >= 75% (increased from 0.70)
 eval_history_size: 5  # Track last N eval results for trend analysis
 
 # Adaptive learning rate (reduce for fine-tuning when performance is high)

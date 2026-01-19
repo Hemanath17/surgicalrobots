@@ -29,10 +29,19 @@ class ReplayCache:
         self.obs, self.ag, self.g, self.actions, self.dones = [], [], [], [], []
 
     def store_transition(self, obs, action, done):
+        """Store a transition in the replay cache.
+        
+        IMPORTANT: The 'action' parameter must be the ACTUAL action that was executed in the environment.
+        If WhiteBox physics correction is enabled, this should be the corrected action, not the
+        pre-correction policy action. The replay buffer must reflect executed actions because:
+        - Rewards correspond to executed actions
+        - Next states correspond to executed actions
+        - Learning from mismatched (policy vs executed) actions causes distribution mismatch.
+        """
         self.obs.append(obs['observation'])
         self.ag.append(obs['achieved_goal'])
         self.g.append(obs['desired_goal'])
-        self.actions.append(action)
+        self.actions.append(action)  # Store the executed action (WhiteBox-corrected if applicable)
         self.dones.append(done)
 
     def store_obs(self, obs):
@@ -56,6 +65,10 @@ class ReplayCache:
     
 def init_buffer(cfg, buffer, agent, normalize=True):
     '''Load demonstrations into buffer and initilaize normalizer'''
+    # Skip demo loading if num_demo is 0 or not specified
+    if not hasattr(cfg, 'num_demo') or cfg.num_demo == 0:
+        return
+    
     demo_path = os.path.join(os.getcwd(),'SurRoL/surrol/data/demo')
     file_name = "data_"
     file_name += cfg.task
@@ -64,8 +77,18 @@ def init_buffer(cfg, buffer, agent, normalize=True):
     file_name += ".npz"
 
     demo_path = os.path.join(demo_path, file_name)
-    demo = np.load(demo_path, allow_pickle=True)
-    demo_obs, demo_acs = demo['obs'], demo['acs']
+    
+    # Check if demo file exists before trying to load
+    if not os.path.exists(demo_path):
+        print(f"Warning: Demo file not found at {demo_path}. Skipping demo loading.")
+        return
+    
+    try:
+        demo = np.load(demo_path, allow_pickle=True)
+        demo_obs, demo_acs = demo['obs'], demo['acs']
+    except Exception as e:
+        print(f"Warning: Failed to load demo file {demo_path}: {e}. Skipping demo loading.")
+        return
 
     episode_cache = ReplayCache(buffer.T)
     for epsd in range(cfg.num_demo):
